@@ -1,0 +1,35 @@
+# Local PREVIEW of Ertha CarbonHub: real application + real PostgreSQL (with RLS) + MOCK sign-in + SAMPLE DATA.
+# Start:  docker compose -f docker-compose.preview.yml up --build      Open: http://localhost:3000
+# Stop:   Ctrl+C, then  docker compose -f docker-compose.preview.yml down   (deletes the preview database)
+# Never connects to Supabase or any real client data. All secrets below are throwaway PREVIEW values.
+services:
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_PASSWORD: preview-only-password
+      POSTGRES_DB: carbonhub_dev
+    volumes:
+      - ./preview/initdb:/docker-entrypoint-initdb.d:ro
+      - ./scripts:/carbonhub/scripts:ro
+      - ./supabase:/carbonhub/supabase:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d carbonhub_dev"]
+      interval: 3s
+      retries: 40
+  app:
+    build: { context: ., dockerfile: preview/Dockerfile }
+    depends_on:
+      db: { condition: service_healthy }
+    environment:
+      DATABASE_URL: postgres://postgres:preview-only-password@db:5432/carbonhub_dev
+      SUPABASE_URL: http://localhost:54321
+      SUPABASE_ANON_KEY: preview-anon
+      SUPABASE_JWT_SECRET: preview-only-jwt-secret-not-for-production-1234
+      STORAGE_DRIVER: fs
+      EVIDENCE_DIR: /app/.data/evidence
+      DEMO_MODE: "1"
+      PORT: "3001"
+      MOCK_AUTH_HOST: 0.0.0.0
+    ports:
+      - "3000:3000"
+      - "54321:54321"

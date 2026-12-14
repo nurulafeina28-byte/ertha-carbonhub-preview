@@ -1,0 +1,8 @@
+{
+  "name": "ertha-carbonhub-hosted-preview",
+  "private": true,
+  "type": "module",
+  "description": "PREVIEW HOSTING ONLY: starts the unchanged CarbonHub app with demo sign-in and sample data behind one access-code-protected URL.",
+  "scripts": { "start": "node launcher.mjs" },
+  "dependencies": { "embedded-postgres": "16.15.0-beta.19", "pg": "^8" }
+}

@@ -1,0 +1,3 @@
+@import "tailwindcss";
+@theme { --color-forest: #1f4d3a; --color-sage: #6b9080; --color-mist: #f3f5f4; --color-charcoal: #2b2f2e; --color-line: #d9dfdc; --color-amber: #b7791f; --color-danger: #9b2c2c; --font-sans: ui-sans-serif, system-ui, "Segoe UI", sans-serif; }
+body { background: var(--color-mist); color: var(--color-charcoal); }

@@ -1,0 +1,28 @@
+{
+  "name": "ertha-carbonhub",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "node --experimental-strip-types server.ts",
+    "db:dev": "scripts/dev-db.sh",
+    "test:unit": "node --experimental-strip-types --test lib/*.test.ts lib/engine/*.test.ts",
+    "test:rls": "tests/rls.sh supabase/migrations/*.sql",
+    "test:e2e": "scripts/dev-db.sh && node --experimental-strip-types --test tests/scope1.e2e.test.ts",
+    "test:ui": "scripts/ui-test.sh",
+    "test:supabase": "node --experimental-strip-types --test tests/supabase.integration.test.ts",
+    "test:all": "npm run -s test:unit && npm run -s test:rls && npm run -s test:e2e && npm run -s test:ui && npm run -s test:secrets && npm run -s demo:check",
+    "web:build": "cd web && npm run build",
+    "demo": "scripts/demo.sh",
+    "demo:check": "scripts/demo.sh --check",
+    "test:secrets": "tests/secret_scan.sh",
+    "build:standalone": "scripts/build-standalone.sh",
+    "test:standalone": "npm run -s build:standalone && python3 tests/standalone_check.py"
+  },
+  "dependencies": {
+    "@supabase/supabase-js": "^2",
+    "exceljs": "^4",
+    "jose": "^6",
+    "pdfkit": "^0.21.0",
+    "pg": "^8"
+  }
+}

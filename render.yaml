@@ -1,0 +1,17 @@
+# Render Blueprint for the HOSTED PREVIEW of Ertha CarbonHub (sample data, mock sign-in). Not a production deployment.
+# Render asks for PREVIEW_ACCESS_CODE when you create the Blueprint: choose a code and share it only with reviewers.
+services:
+  - type: web
+    name: ertha-carbonhub-preview
+    runtime: node
+    plan: free
+    region: singapore
+    buildCommand: npm ci && cd web && npm ci && npm run build && cd ../deploy && npm ci
+    startCommand: node deploy/launcher.mjs
+    healthCheckPath: /__preview/health
+    autoDeploy: false
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: PREVIEW_ACCESS_CODE
+        sync: false

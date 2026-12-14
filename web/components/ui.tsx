@@ -1,0 +1,25 @@
+'use client';
+import { useEffect, useState, type ReactNode } from 'react';
+export const cx = (...a: (string | false | undefined | null)[]) => a.filter(Boolean).join(' ');
+export const inp = 'w-full rounded-md border border-line bg-white px-2 py-1.5 text-sm outline-none focus:border-forest';
+const kinds: Record<string, string> = { default: 'border border-line bg-white hover:bg-mist', primary: 'bg-forest text-white border border-forest hover:opacity-90', danger: 'border border-danger text-danger bg-white hover:bg-red-50' };
+export function Btn({ kind = 'default', className, ...p }: { kind?: 'default' | 'primary' | 'danger' } & React.ButtonHTMLAttributes<HTMLButtonElement>) { return <button type="button" {...p} className={cx('rounded-md px-3 py-1.5 text-sm disabled:opacity-50', kinds[kind], className)} />; }
+export function Card({ title, actions, children, className }: { title?: ReactNode; actions?: ReactNode; children: ReactNode; className?: string }) { return <section className={cx('rounded-lg border border-line bg-white p-4 mb-4', className)}>{(title || actions) && <div className="mb-3 flex items-center justify-between gap-2"><h2 className="font-semibold">{title}</h2><div className="flex gap-2">{actions}</div></div>}{children}</section>; }
+export function Stat({ label, value, sub, tone }: { label: string; value: ReactNode; sub?: ReactNode; tone?: 'warn' | 'danger' }) { return <div className="rounded-lg border border-line bg-white p-3"><div className="text-xs text-sage">{label}</div><div className={cx('text-2xl font-semibold', tone === 'warn' && 'text-amber', tone === 'danger' && 'text-danger')}>{value}</div>{sub && <div className="text-xs text-sage">{sub}</div>}</div>; }
+const chipCls: Record<string, string> = { approved: 'bg-green-100 text-green-900', rejected: 'bg-red-100 text-red-900', submitted: 'bg-amber-100 text-amber-900', under_review: 'bg-amber-100 text-amber-900', clarification_required: 'bg-amber-100 text-amber-900', draft: 'bg-gray-100', verified: 'bg-green-100 text-green-900', illustrative: 'bg-yellow-100 text-yellow-900', historical: 'bg-gray-200', inactive: 'bg-gray-300', error: 'bg-red-100 text-red-900', warning: 'bg-amber-100 text-amber-900', info: 'bg-blue-100 text-blue-900', open: 'bg-green-100 text-green-900', closed: 'bg-gray-300' };
+export const Chip = ({ s, label }: { s: string; label?: string }) => <span className={cx('inline-block rounded-full px-2 py-0.5 text-xs', chipCls[s] ?? 'bg-gray-100')}>{label ?? s.replace(/_/g, ' ')}</span>;
+export const Field = ({ label, children, className }: { label: string; children: ReactNode; className?: string }) => <label className={cx('block text-xs text-sage', className)}>{label}<div className="mt-0.5 text-charcoal">{children}</div></label>;
+export const Spinner = () => <div role="status" className="p-6 text-sm text-sage">Loading…</div>;
+export const Empty = ({ children }: { children: ReactNode }) => <p className="p-4 text-sm text-sage">{children}</p>;
+export const ErrorBox = ({ children }: { children: ReactNode }) => <div role="alert" className="mb-3 rounded-md border border-danger bg-red-50 p-3 text-sm text-danger">{children}</div>;
+export const OkBox = ({ children }: { children: ReactNode }) => <div role="status" className="mb-3 rounded-md border border-forest bg-green-50 p-3 text-sm text-forest">{children}</div>;
+export const Grid = ({ children, min = 200 }: { children: ReactNode; min?: number }) => <div className="grid gap-3" style={{ gridTemplateColumns: `repeat(auto-fit,minmax(${min}px,1fr))` }}>{children}</div>;
+export const Table = ({ head, children }: { head: ReactNode[]; children: ReactNode }) => <div className="overflow-x-auto"><table className="w-full border-collapse text-sm"><thead><tr>{head.map((h, i) => <th key={i} className="border-b border-line p-2 text-left text-xs font-medium text-sage">{h}</th>)}</tr></thead><tbody>{children}</tbody></table></div>;
+export const Td = (p: React.TdHTMLAttributes<HTMLTableCellElement>) => <td {...p} className={cx('border-b border-line p-2 align-top', p.className)} />;
+export function useAsync<T = any>(fn: () => Promise<T>, deps: any[]) {
+  const [s, set] = useState<{ data?: T; error?: string; loading: boolean }>({ loading: true }); const [n, setN] = useState(0);
+  useEffect(() => { let ok = true; set((p) => ({ ...p, loading: true, error: undefined })); fn().then((d) => ok && set({ data: d, loading: false })).catch((e) => ok && set({ error: e.message, loading: false })); return () => { ok = false; }; /* eslint-disable-next-line */ }, [...deps, n]);
+  return { ...s, reload: () => setN((x) => x + 1) };
+}
+export function useFlash() { const [m, setM] = useState<{ t: string; bad?: boolean } | null>(null); return { node: m ? (m.bad ? <ErrorBox>{m.t}</ErrorBox> : <OkBox>{m.t}</OkBox>) : null, ok: (t: string) => setM({ t }), err: (t: string) => setM({ t, bad: true }), clear: () => setM(null),
+  run: async (f: () => Promise<any>, okMsg?: string) => { try { setM(null); const r = await f(); if (okMsg) setM({ t: okMsg }); return r; } catch (e: any) { setM({ t: e.message, bad: true }); } } }; }

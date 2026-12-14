@@ -1,0 +1,6 @@
+'use client';
+import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis, Legend } from 'recharts'; import { Card, Empty } from './ui';
+export function BarBox({ title, data, series, stacked, empty }: { title: string; data: Record<string, number> | any[]; series?: { key: string; name: string; color: string }[]; stacked?: boolean; empty?: string }) {
+  const rows = Array.isArray(data) ? data : Object.entries(data).sort().map(([name, value]) => ({ name, value: +(+value).toFixed(3) })); const ser = series ?? [{ key: 'value', name: 'tCO2e', color: '#1f4d3a' }];
+  return <Card title={title}>{rows.length ? <div style={{ width: '100%', height: 220 }}><ResponsiveContainer width="100%" height="100%"><BarChart data={rows} margin={{ left: 0, right: 8, top: 4 }}><CartesianGrid strokeDasharray="3 3" stroke="#d9dfdc" /><XAxis dataKey="name" tick={{ fontSize: 11 }} interval={0} /><YAxis tick={{ fontSize: 11 }} width={48} /><Tooltip />{ser.length > 1 && <Legend />}{ser.map((x) => <Bar key={x.key} dataKey={x.key} name={x.name} fill={x.color} stackId={stacked ? 'a' : undefined} />)}</BarChart></ResponsiveContainer></div> : <Empty>{empty ?? 'No approved records yet.'}</Empty>}</Card>;
+}

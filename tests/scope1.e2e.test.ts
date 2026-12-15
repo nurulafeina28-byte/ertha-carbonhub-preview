@@ -473,3 +473,43 @@ test('Step 1: data checks: calculation errors, big year-on-year changes, missing
   const broken = (await call(OWNER, 'GET', `/api/records/${ids[0]}`)).data; assert.equal(broken.emissions, null); const ce = broken.quality.flags.find((x: any) => x.code === 'CALC_ERROR'); assert.ok(ce); assert.match(ce.message, /No emission factor/);
   assert.equal((await call(SUPER, 'PUT', `/api/factors/${f.data.id}`, { active: true })).status, 200);
 });
+
+// ---------------- Step 2: ESG data (energy, water, waste, people, safety, governance) ----------------
+const esg = (o: any = {}) => ({ org_id: ORG, period_id: PERIOD, scope: 0, facility_id: PLANT1, category: 'water', fuel_type: 'WA-WITHDRAW-THIRD', unit: 'm3', quantity: 100, reporting_month: '2025-01', description: 'Water bill (TEST)', ...o });
+test('Step 2: indicators are chosen per client by consultants or client admins only', async () => {
+  const list = (await call(OWNER, 'GET', `/api/esg/metrics?org=${ORG}`)).data; assert.equal(list.length, 30); assert.ok(list.every((x: any) => x.enabled === false));
+  const id = (code: string) => list.find((x: any) => x.code === code).id;
+  assert.equal((await call(OWNER, 'PUT', `/api/esg/metrics?org=${ORG}`, { metric_id: id('WA-WITHDRAW-THIRD') })).status, 403);
+  assert.equal((await call(OTHER, 'GET', `/api/esg/metrics?org=${ORG}`)).status, 403, 'other client cannot read this client\'s settings');
+  for (const code of ['WA-WITHDRAW-THIRD', 'WA-DISCHARGE', 'WS-GENERAL', 'WS-RECYCLED', 'SA-HOURS-WORKED', 'SA-LTI', 'PE-HEADCOUNT', 'PE-FEMALE']) assert.equal((await call(ADM, 'PUT', `/api/esg/metrics?org=${ORG}`, { metric_id: id(code) })).status, 200);
+  assert.equal((await call(CONS, 'PUT', `/api/esg/metrics?org=${ORG}`, { metric_id: id('WS-RECYCLED'), active: false })).status, 200);
+  const after = (await call(OWNER, 'GET', `/api/esg/metrics?org=${ORG}`)).data; assert.equal(after.filter((x: any) => x.enabled).length, 7);
+  assert.equal((await call(OWNER, 'POST', '/api/records', esg({ category: 'waste', fuel_type: 'WS-RECYCLED', unit: 't', quantity: 1 }))).status, 400, 'switched-off indicator refused');
+});
+let esgId = '';
+test('Step 2: ESG entries use the same evidence, submit, review and approval steps as carbon records', async () => {
+  assert.equal((await call(OWNER, 'POST', '/api/records', esg({ fuel_type: '' }))).status, 400); assert.equal((await call(OWNER, 'POST', '/api/records', esg({ unit: 'L' }))).status, 400);
+  const r = await call(OWNER, 'POST', '/api/records', esg()); assert.equal(r.status, 201); esgId = r.data.id; assert.equal((await call(OWNER, 'POST', '/api/records', esg())).status, 409, 'duplicate month refused');
+  const d = (await call(OWNER, 'GET', `/api/records/${esgId}`)).data; assert.equal(d.scope, 0); assert.equal(d.emissions, null); assert.equal(d.calcError, undefined); assert.ok(!d.quality.flags.some((f: any) => f.code === 'CALC_ERROR'));
+  assert.notEqual((await call(OWNER, 'POST', `/api/records/${esgId}/submit`)).status, 200, 'evidence required');
+  assert.equal((await upload(OWNER, esgId, 'esg-water')).status, 201); assert.equal((await call(OWNER, 'POST', `/api/records/${esgId}/submit`)).status, 200);
+  assert.notEqual((await call(OWNER, 'POST', `/api/records/${esgId}/review`, { action: 'start' })).status, 200, 'data owner cannot review');
+  assert.equal((await call(CONS, 'POST', `/api/records/${esgId}/review`, { action: 'start' })).status, 200); assert.equal((await call(CONS, 'POST', `/api/records/${esgId}/review`, { action: 'approve' })).status, 200);
+  assert.equal((await call(OWNER, 'GET', `/api/records/${esgId}`)).data.status, 'approved'); const lk = await call(OWNER, 'PUT', `/api/records/${esgId}`, esg({ quantity: 5 })); assert.ok([400, 403].includes(lk.status), 'approved entry locked: ' + JSON.stringify(lk.data)); assert.equal((await call(OWNER, 'GET', `/api/records/${esgId}`)).data.quantity, 100);
+  const inv = (await call(ADM, 'GET', `/api/inventory?org=${ORG}`)).data; assert.ok(!inv.byCategory.some((c: any) => c.category === 'water'), 'ESG never enters the carbon inventory');
+});
+test('Step 2: ESG summary shows approved totals, provisional figures, completeness and standard ratios', async () => {
+  const mk = async (o: any, approve: boolean) => { const id = (await call(OWNER, 'POST', '/api/records', esg(o))).data.id; assert.ok(id, JSON.stringify(o)); if (approve) { await upload(OWNER, id, 'esg-' + id.slice(0, 8)); await call(OWNER, 'POST', `/api/records/${id}/submit`); await call(CONS, 'POST', `/api/records/${id}/review`, { action: 'start' }); assert.equal((await call(CONS, 'POST', `/api/records/${id}/review`, { action: 'approve' })).status, 200); } return id; };
+  await mk({ reporting_month: '2025-02', quantity: 150 }, true); await mk({ reporting_month: '2025-03', quantity: 40 }, false);
+  await mk({ fuel_type: 'WA-DISCHARGE', reporting_month: '2025-01', quantity: 200 }, true);
+  await mk({ category: 'waste', fuel_type: 'WS-GENERAL', unit: 't', quantity: 4 }, true);
+  await mk({ category: 'safety', fuel_type: 'SA-HOURS-WORKED', unit: 'hours', quantity: 250000, facility_id: null }, true); await mk({ category: 'safety', fuel_type: 'SA-LTI', unit: 'count', quantity: 1, facility_id: null }, true);
+  await mk({ category: 'people', fuel_type: 'PE-HEADCOUNT', unit: 'people', quantity: 120, facility_id: null }, true); await mk({ category: 'people', fuel_type: 'PE-FEMALE', unit: 'people', quantity: 48, facility_id: null }, true);
+  assert.equal((await call(OWNER, 'POST', '/api/records', esg({ category: 'people', fuel_type: 'PE-HEADCOUNT', unit: 'people', quantity: 1, facility_id: null, reporting_month: '2025-06' }))).status, 400, 'annual indicator must use the period start');
+  const s = (await call(MGMT, 'GET', `/api/esg/summary?org=${ORG}&period=${PERIOD}`)).data; const w = s.areas.find((a: any) => a.area === 'water').metrics.find((x: any) => x.code === 'WA-WITHDRAW-THIRD');
+  assert.equal(w.approved, 250); assert.equal(w.provisional, 40); assert.equal(w.monthsWithData, 3); assert.equal(w.monthsExpected, 12); assert.equal(w.completenessPct, 25); assert.deepEqual(w.byMonth, { '2025-01': 100, '2025-02': 150 });
+  assert.equal(s.derived.water_withdrawn_m3, 250); assert.equal(s.derived.water_consumed_m3, 50); assert.equal(s.derived.waste_generated_t, 4); assert.equal(s.derived.waste_diversion_pct, null, 'no diversion data -> no ratio');
+  assert.equal(s.derived.ltifr_per_million_hours, 4); assert.equal(s.derived.female_employees_pct, 40); assert.equal(s.areas.find((a: any) => a.area === 'people').metrics.find((x: any) => x.code === 'PE-HEADCOUNT').monthsExpected, 1);
+  assert.ok(s.gridElectricity_kWh === null || s.gridElectricity_kWh >= 0); assert.equal((await call(OTHER, 'GET', `/api/esg/summary?org=${ORG}`)).status, 403);
+  const rep = await fetch(base + `/api/reports/consolidated_ghg?org=${ORG}&format=csv`, { headers: { authorization: 'Bearer ' + await tokenFor(CONS) } }); assert.ok(rep.status === 200 || rep.status === 404); if (rep.status === 200) assert.ok(!(await rep.text()).includes('WA-WITHDRAW-THIRD'), 'carbon reports leave ESG data out');
+});

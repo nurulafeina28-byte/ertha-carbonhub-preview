@@ -2,7 +2,7 @@
 // with that user's id inside one transaction, so PostgreSQL RLS is the access control. The service-role key is used ONLY for invitations, after a DB permission check.
 import http from 'node:http'; import crypto from 'node:crypto'; import fs from 'node:fs'; import path from 'node:path'; import { pathToFileURL } from 'node:url'; import pg from 'pg'; import { createClient } from '@supabase/supabase-js';
 import { calculate, type Factor } from './lib/engine/calc.ts'; import { makeVerifier, AuthError, type Identity } from './lib/auth.ts'; import { makeStorage, type Storage } from './lib/storage.ts';
-import { validateEvidence, safeName } from './lib/files.ts'; import { parseCsv, parseXlsx, toObjects, toObjectsWith, toCsv, toXlsx, templateCsv } from './lib/io.ts'; import { insertVersion, sourceUrl, FACTOR_REQUIRED, factorTemplateCsv, yesNo } from './lib/factors.ts'; import { checkRecord } from './lib/quality.ts'; import { extRoute } from './lib/ext.ts'; import { calcFor } from './lib/calcfor.ts'; import { validFactorCategory } from './lib/catalogue.ts';
+import { validateEvidence, safeName } from './lib/files.ts'; import { parseCsv, parseXlsx, toObjects, toObjectsWith, toCsv, toXlsx, templateCsv } from './lib/io.ts'; import { insertVersion, sourceUrl, FACTOR_REQUIRED, factorTemplateCsv, yesNo } from './lib/factors.ts'; import { checkRecord } from './lib/quality.ts'; import { extRoute } from './lib/ext.ts'; import { esgRoute } from './lib/esg.ts'; import { calcFor } from './lib/calcfor.ts'; import { validFactorCategory } from './lib/catalogue.ts';
 pg.types.setTypeParser(1082, (v: string) => v);
 const PROD = process.env.NODE_ENV === 'production';
 const DB_URL = process.env.DATABASE_URL ?? (PROD ? '' : 'postgres://postgres:dev@127.0.0.1/carbonhub_dev');
@@ -25,18 +25,21 @@ async function withUser<T>(id: Identity, fn: (c: C) => Promise<T>): Promise<T> {
 }
 const insertRecord = async (c: C, i: any) => (await c.query(`insert into activity_records(org_id, period_id, facility_id, department_id, scope, category, fuel_type, asset_ref, description, reporting_month, quantity, unit, distance_km, remarks, calc_method, details, status)
   values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,'draft') returning id`, [i.org_id, i.period_id, i.facility_id, i.department_id, i.scope, i.category, i.fuel_type, i.asset_ref, i.description, i.month, i.quantity, i.unit, i.distance_km, i.remarks, i.calc_method, i.details ? JSON.stringify(i.details) : null])).rows[0].id as string;
+// ESG entries (scope 0) have no emissions calculation; carbon records must calculate before they are saved.
+const calcCheck = (c: C, i: any) => (Number(i.scope) === 0 ? Promise.resolve(null) : calcFor(c, i));
 const yearOf = (d: string) => Number(d.slice(0, 4));
 const monthDate = (m: string) => { if (!/^\d{4}-\d{2}(-\d{2})?$/.test(m ?? '')) throw new HttpErr(400, 'Reporting month must be YYYY-MM'); return m.slice(0, 7) + '-01'; };
 const UUID = /^[0-9a-f-]{36}$/;
 function recInput(b: any, org?: string, scope?: number, strict = true) {
-  const sc = Number(scope ?? b.scope ?? 1); if (![1, 2, 3].includes(sc)) throw new HttpErr(400, 'Scope must be 1, 2 or 3'); const month = monthDate(b.reporting_month); const category = String(b.category ?? '');
-  if (strict && sc !== 3 && !b.facility_id) throw new HttpErr(400, 'Facility is required'); const fuel = sc === 2 ? (b.fuel_type || category) : (b.fuel_type || null);
+  const sc = Number(scope ?? b.scope ?? 1); if (![0, 1, 2, 3].includes(sc)) throw new HttpErr(400, 'Scope must be 1, 2 or 3 (or 0 for ESG data)'); const month = monthDate(b.reporting_month); const category = String(b.category ?? '');
+  if (strict && sc !== 3 && sc !== 0 && !b.facility_id) throw new HttpErr(400, 'Facility is required');
+  if (sc === 0 && !String(b.fuel_type ?? '').trim()) throw new HttpErr(400, 'Choose an ESG indicator'); const fuel = sc === 2 ? (b.fuel_type || category) : (b.fuel_type || null);
   let details = b.details ?? null; if (typeof details === 'string') { try { details = JSON.parse(details); } catch { throw new HttpErr(400, 'details must be valid JSON'); } } if (details && (typeof details !== 'object' || Array.isArray(details))) throw new HttpErr(400, 'details must be an object');
   return { org_id: org ?? b.org_id, period_id: b.period_id, facility_id: b.facility_id || null, department_id: b.department_id || null, scope: sc, category, fuel_type: fuel, asset_ref: b.asset_ref || null, description: b.description || null, month, quantity: Number(b.quantity), unit: String(b.unit ?? ''), distance_km: b.distance_km ? Number(b.distance_km) : null, remarks: b.remarks || null, calc_method: b.calc_method || (sc === 3 ? 'activity' : null), details };
 }
 type Filters = { scope?: string | null; period?: string | null; facility?: string | null; department?: string | null; category?: string | null; fuel?: string | null; status?: string | null; from?: string | null; to?: string | null };
 const filtersOf = (u: URL): Filters => { const g = (k: string) => u.searchParams.get(k) || null; const f = { scope: g('scope'), period: g('period'), facility: g('facility'), department: g('department'), category: g('category'), fuel: g('fuel'), status: g('status'), from: g('from'), to: g('to') };
-  if (f.scope && !['1', '2', '3'].includes(f.scope)) throw new HttpErr(400, 'Invalid scope filter'); for (const k of ['period', 'facility', 'department'] as const) if (f[k] && !UUID.test(f[k]!)) throw new HttpErr(400, `Invalid ${k} filter`); for (const k of ['from', 'to'] as const) if (f[k]) f[k] = monthDate(f[k]!); return f; };
+  if (f.scope && !['0', '1', '2', '3'].includes(f.scope)) throw new HttpErr(400, 'Invalid scope filter'); for (const k of ['period', 'facility', 'department'] as const) if (f[k] && !UUID.test(f[k]!)) throw new HttpErr(400, `Invalid ${k} filter`); for (const k of ['from', 'to'] as const) if (f[k]) f[k] = monthDate(f[k]!); return f; };
 function where(f: Filters, alias: string, params: any[], withStatus = true) { const w: string[] = [];
   const add = (col: string, v: any, op = '=') => { params.push(v); w.push(`${alias}.${col} ${op} $${params.length}`); };
   if (f.scope) add('scope', Number(f.scope)); if (f.period) add('period_id', f.period); if (f.facility) add('facility_id', f.facility); if (f.department) add('department_id', f.department); if (f.category) add('category', f.category);
@@ -57,6 +60,7 @@ async function recordRows(c: C, org: string, f: Filters = {}, id?: string) {
   for (const r of rows) {
     r.owner = nm[r.data_owner] ?? r.data_owner; r.reviewer = r.reviewed_by ? nm[r.reviewed_by] ?? r.reviewed_by : null; r.quantity = Number(r.quantity);
     if (r.status === 'approved' && r.approved_trace) r.emissions = { basis: 'approved', ...r.approved_trace };
+    else if (Number(r.scope) === 0) r.emissions = null;
     else { try { r.emissions = { basis: 'provisional', ...(await calcFor(c, { ...r, month: r.reporting_month, quantity: r.quantity, distance_km: r.distance_km != null ? Number(r.distance_km) : null })).emissions }; } catch (e: any) { r.emissions = null; r.calcError = e.message; } }
     const mine = docs.filter((d) => d.record_id === r.id); r.docs = mine.filter((d) => !d.removed_at).length;
     const reused = new Set<string>(); for (const d of mine) for (const o of hashRecs.get(d.sha256) ?? []) if (o !== r.id) reused.add(o);
@@ -83,7 +87,7 @@ async function route(req: http.IncomingMessage, url: URL, id: Identity, token: s
     if (m === 'POST' && p === '/api/preview') { const b = await json(); const out = await calcFor(c, recInput(b, undefined, undefined, false) as any); return { body: { ...out.emissions, basis: 'provisional' } }; }
     if (m === 'GET' && p === '/api/records') { let rows = await recordRows(c, url.searchParams.get('org')!, filtersOf(url)); const flag = url.searchParams.get('flag'), qual = url.searchParams.get('quality');
       if (flag) rows = rows.filter((r) => r.quality.flags.some((f: any) => f.code === flag)); if (qual === 'issues') rows = rows.filter((r) => r.quality.flags.some((f: any) => f.severity !== 'info')); return { body: rows }; }
-    if (m === 'POST' && p === '/api/records') { const b = await json(); const i = recInput(b); await calcFor(c, i as any); return { code: 201, body: { id: await insertRecord(c, i) } }; }
+    if (m === 'POST' && p === '/api/records') { const b = await json(); const i = recInput(b); await calcCheck(c, i); return { code: 201, body: { id: await insertRecord(c, i) } }; }
     if ((x = p.match(/^\/api\/records\/([0-9a-f-]{36})$/)) && m === 'GET') { const rec = (await c.query('select org_id from activity_records where id=$1', [x[1]])).rows[0]; if (!rec) throw new HttpErr(404, 'Not found');
       const row = (await recordRows(c, rec.org_id, {}, x[1]))[0]; const nm = await nameMap(c);
       const docs = (await c.query('select id, file_name, size_bytes, sha256, created_at, uploaded_by, removed_at, removed_by, removal_reason from supporting_documents where record_id=$1 order by created_at', [x[1]])).rows;
@@ -93,7 +97,7 @@ async function route(req: http.IncomingMessage, url: URL, id: Identity, token: s
       const sod = [row.data_owner, row.created_by, row.submitted_by, row.inputs_changed_by].includes(id.id) ? 'You entered, own, submitted or changed this record, so another reviewer must approve it (segregation of duties).' : null;
       return { body: { ...row, approvalBlockedReason: sod, documents: docs.map((q) => ({ ...q, uploaded_by: nm[q.uploaded_by] ?? q.uploaded_by, removed_by: q.removed_by ? nm[q.removed_by] ?? q.removed_by : null })), comments: comments.map((k) => ({ ...k, author: nm[k.author] ?? k.author })), audit: audit.map((a) => ({ ...a, actor: nm[a.actor] ?? a.actor })) } }; }
     if ((x = p.match(/^\/api\/records\/([0-9a-f-]{36})$/)) && m === 'PUT') { const b = await json(); const cur = (await c.query('select org_id, scope from activity_records where id=$1', [x[1]])).rows[0]; if (!cur) throw new HttpErr(404, 'Not found');
-      const i = recInput(b, cur.org_id, cur.scope); await calcFor(c, i as any);
+      const i = recInput(b, cur.org_id, cur.scope); await calcCheck(c, i);
       const r = await c.query(`update activity_records set facility_id=$2, department_id=$3, category=$4, fuel_type=$5, asset_ref=$6, description=$7, reporting_month=$8, quantity=$9, unit=$10, distance_km=$11, remarks=$12, calc_method=$13, details=$14 where id=$1 and status in ('draft','clarification_required','rejected')`,
         [x[1], i.facility_id, i.department_id, i.category, i.fuel_type, i.asset_ref, i.description, i.month, i.quantity, i.unit, i.distance_km, i.remarks, i.calc_method, i.details ? JSON.stringify(i.details) : null]);
       if (!r.rowCount) throw new HttpErr(403, 'This record cannot be edited in its current status'); return { body: { ok: true } }; }
@@ -109,10 +113,11 @@ async function route(req: http.IncomingMessage, url: URL, id: Identity, token: s
     if ((x = p.match(/^\/api\/evidence\/([0-9a-f-]{36})$/)) && m === 'DELETE') { const b = await json(); await c.query('select remove_document($1,$2)', [x[1], b.reason ?? '']); return { body: { ok: true } }; }
     if ((x = p.match(/^\/api\/records\/([0-9a-f-]{36})\/review$/)) && m === 'POST') { const { action, note } = await json(); const rid = x[1];
       if (action === 'start') { const rec = (await c.query('select * from activity_records where id=$1', [rid])).rows[0]; if (!rec) throw new HttpErr(404, 'Not found');
+        if (Number(rec.scope) !== 0) {
         const out = await calcFor(c, { ...rec, month: rec.reporting_month, quantity: Number(rec.quantity), distance_km: rec.distance_km != null ? Number(rec.distance_km) : null });
         await c.query('update activity_records set factor_version_id=$2 where id=$1', [rid, out.versionId]);
         await c.query(`insert into calculation_results(record_id, org_id, kgco2e, kgco2e_market, trace, factor_version_id, quantity, unit, inputs_md5) select r.id, r.org_id, $2, $3, $4, $5, r.quantity, r.unit, record_inputs_md5(r) from activity_records r where r.id = $1`,
-          [rid, out.emissions.kgCO2e, out.emissions.market?.kgCO2e ?? null, JSON.stringify(out.emissions), out.versionId]); }
+          [rid, out.emissions.kgCO2e, out.emissions.market?.kgCO2e ?? null, JSON.stringify(out.emissions), out.versionId]); } }
       if (action === 'approve') { const rec = (await c.query('select org_id from activity_records where id=$1', [rid])).rows[0]; if (!rec) throw new HttpErr(404, 'Not found');
         const q = (await recordRows(c, rec.org_id, {}, rid))[0]?.quality; const errs = q?.flags.filter((f: any) => f.severity === 'error'); if (errs?.length) throw new HttpErr(400, `Cannot approve: ${errs.map((e: any) => e.message).join(' ')}`); }
       await c.query('select review_action($1,$2,$3)', [rid, action, note ?? null]); return { body: { ok: true } }; }
@@ -176,7 +181,7 @@ async function route(req: http.IncomingMessage, url: URL, id: Identity, token: s
       for (let i = 0; i < rows.length; i++) { const r = rows[i], n = i + 2; await c.query('savepoint s');
         try { const sc = Number(r.scope || 1); const fid = r.facility ? fac.get(r.facility.toLowerCase()) : null; if (r.facility && !fid) throw new Error(`Unknown facility "${r.facility}"`); const did = r.department ? dep.get(r.department.toLowerCase()) : null; if (r.department && !did) throw new Error(`Unknown department "${r.department}"`);
           const details: any = {}; if (r.grid_region) details.grid_region = r.grid_region; if (Number(r.renewable_qty) > 0) details.renewable = { quantity: Number(r.renewable_qty), instrument_type: r.instrument_type, reference: r.instrument_ref }; if (r.supplier_factor) details.supplier_factor = { value: Number(r.supplier_factor), unit: r.supplier_unit, source: r.supplier_source }; if (r.assumptions) details.assumptions = r.assumptions;
-          const inp = recInput({ ...r, org_id: org, period_id: period, facility_id: fid, department_id: did, details: Object.keys(details).length ? details : null, calc_method: r.calc_method || null }, org, sc); await calcFor(c, inp as any); await insertRecord(c, inp); await c.query('release savepoint s'); saved++;
+          const inp = recInput({ ...r, org_id: org, period_id: period, facility_id: fid, department_id: did, details: Object.keys(details).length ? details : null, calc_method: r.calc_method || null }, org, sc); await calcCheck(c, inp); await insertRecord(c, inp); await c.query('release savepoint s'); saved++;
         } catch (e: any) { await c.query('rollback to savepoint s'); errors.push({ row: n, message: e.code === '23505' ? 'Duplicate of an existing or earlier record (same facility, month, category, activity and reference)' : e.message }); } }
       const report = { total: rows.length, valid: rows.length - errors.length, errors, saved: 0, committed: false, note: 'Imported records are saved as DRAFTS and are never auto-approved. All-or-nothing: nothing is saved if any row has an error.' };
       if (dry || errors.length) throw new RollbackWith({ ...report, dry_run: dry }); return { code: 201, body: { ...report, saved, committed: true } }; }
@@ -185,6 +190,7 @@ async function route(req: http.IncomingMessage, url: URL, id: Identity, token: s
       const body = rows.map((r) => [r.reporting_month.slice(0, 7), r.facility, r.department, r.category, r.fuel_type, r.asset_ref, r.description, r.quantity, r.unit, r.status, r.emissions?.basis ?? 'n/a', r.emissions?.kgCO2e ?? '', r.emissions?.tCO2e ?? '', r.emissions?.factorId, r.emissions?.factorVersion, r.emissions?.factorSource, r.emissions ? (r.emissions.illustrative ? 'YES' : 'no') : '', r.emissions?.methodology, r.docs, r.quality.score, r.owner, r.submitted_at ? new Date(r.submitted_at).toISOString() : '', r.reviewer, r.reviewed_at ? new Date(r.reviewed_at).toISOString() : '', r.remarks, r.scope, r.calc_method ?? '', r.emissions?.market?.tCO2e ?? '', r.details ? JSON.stringify(r.details) : '']);
       const xl = url.searchParams.get('format') === 'xlsx'; return { raw: { type: xl ? 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' : 'text/csv', name: `activity_register.${xl ? 'xlsx' : 'csv'}`, data: xl ? await toXlsx(head, body, 'Activity register') : Buffer.from(toCsv(head, body)) } }; }
     const ext = await extRoute(m, p, url, c, id, { HttpErr, readBody, filtersOf, recordRows, nameMap, req, where }); if (ext) return ext;
+    const esg = await esgRoute(m, p, url, c, { HttpErr, readBody, recordRows, req }); if (esg) return esg;
     throw new HttpErr(404, 'Unknown endpoint');
   }); } catch (e) { if (e instanceof RollbackWith) return { code: 200, body: e.body }; throw e; }
 }

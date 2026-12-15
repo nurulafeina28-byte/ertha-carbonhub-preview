@@ -13,7 +13,7 @@ def login(pg, n, pw="correct-horse"):
     pg.goto(base+"/login"); pg.fill("input[type=email]", f"demo{n}@example.invalid"); pg.fill("input[type=password]", pw); pg.click("button:has-text('Sign in')")
 def out(pg): pg.click("button:has-text('Sign out')"); pg.wait_for_url("**/login")
 def settle(pg): pg.wait_for_selector("[role=status]:has-text('Loading')", state='detached')
-PATHS = {'Dashboard': '/dashboard', 'Scope 1 emissions': '/scope1', 'Scope 2 emissions': '/scope2', 'Scope 3 emissions': '/scope3', 'Activity register': '/records', 'New record': '/records/new', 'Data quality': '/quality', 'Emission factors': '/factors', 'Reports': '/reports', 'Organisation': '/settings', 'Users': '/users', 'Pending approvals': '/approvals', 'Client organisations': '/clients', 'Overview': '/overview'}
+PATHS = {'Dashboard': '/dashboard', 'Scope 1 emissions': '/scope1', 'Scope 2 emissions': '/scope2', 'Scope 3 emissions': '/scope3', 'ESG data': '/esg', 'Activity register': '/records', 'New record': '/records/new', 'Data quality': '/quality', 'Emission factors': '/factors', 'Reports': '/reports', 'Organisation': '/settings', 'Users': '/users', 'Pending approvals': '/approvals', 'Client organisations': '/clients', 'Overview': '/overview'}
 def nav(pg, t): pg.click(f"nav >> a:text-is('{t}')"); pg.wait_for_url("**" + PATHS[t]); settle(pg)
 with sync_playwright() as p:
     b = p.chromium.launch()
@@ -37,7 +37,7 @@ with sync_playwright() as p:
         pg.set_input_files("[aria-label='Evidence file']","/tmp/invoice.pdf"); pg.click("button:has-text('Upload evidence')"); pg.wait_for_selector("button:has-text('invoice.pdf') >> nth=1")
         pg.click("button:has-text('Submit for review')"); pg.wait_for_selector("h2:has-text('submitted')"); ok("record submitted", True)
         nav(pg,"Activity register"); pg.wait_for_selector("table"); ok("register lists the real record", "BOILER" not in "" and pg.locator("tbody tr").count()>=1)
-        pg.select_option("[aria-label=Category]","mobile"); pg.click("button:has-text('Apply filters')"); pg.wait_for_selector("text=No Scope 1 records match"); ok("category filter works (empty state)", True)
+        pg.select_option("[aria-label=Category]","mobile"); pg.click("button:has-text('Apply filters')"); pg.wait_for_selector("text=No records match these filters"); ok("category filter works (empty state)", True)
         pg.click("button:has-text('Clear')"); settle(pg); pg.wait_for_selector("tbody tr")
         with pg.expect_response(lambda r: "/api/records" in r.url and "quality=issues" in r.url): pg.check("text=Only records with data quality warnings")
         settle(pg); pg.wait_for_selector("tbody tr"); ok("quality-issues filter lists flagged record", pg.locator("tbody tr").count()>=1)
@@ -61,6 +61,12 @@ with sync_playwright() as p:
         pg.select_option("[aria-label='Filter verification']","verified"); pg.wait_for_selector("text=No factors match"); ok("verification filter: no verified factors (all illustrative)", True); ok("consultant cannot edit factors", pg.query_selector("text=Add emission factor") is None)
         nav(pg,"Data quality"); pg.wait_for_selector("text=Missing evidence"); ok("data quality dashboard with flag explanations", "Illustrative emission factor" in pg.inner_text("main") and "Suggested action" in pg.inner_text("main"))
         pg.wait_for_selector("text=Months with no data"); ok("data quality shows the months-with-no-data panel and the new checks", "Months with no data" in pg.inner_text("main") and "Older emission factor used" in pg.inner_text("main") and "Big change from last year" in pg.inner_text("main"))
+        # ---- Step 2: ESG data (consultant chooses indicators, enters a value, entry follows the record workflow)
+        nav(pg,"ESG data"); pg.wait_for_selector("text=No indicators are switched on"); ok("ESG page explains that no indicators are chosen yet", True)
+        pg.click("button:has-text('Choose indicators')"); pg.click("[aria-label='Report WA-WITHDRAW-THIRD']"); pg.wait_for_selector("text=Water: approved by month"); ok("consultant switches on a water indicator and the water chart appears", True)
+        pg.select_option("[aria-label='ESG indicator']","WA-WITHDRAW-THIRD"); pg.fill("[aria-label='ESG month']","2025-05"); pg.fill("[aria-label='ESG value']","830"); pg.fill("[aria-label='ESG description']","Water bill May (UI test)"); pg.click("button:has-text('Save draft')")
+        pg.wait_for_url(re.compile(r".*/records/[0-9a-f-]{36}$")); pg.wait_for_selector("text=ESG value"); ok("ESG entry saved as a draft and opened in the normal record workflow", "830 m3" in pg.inner_text("main") and "Submit for review" in pg.inner_text("main"))
+        nav(pg,"ESG data"); pg.wait_for_selector("text=Indicators and completeness"); ok("ESG table shows the draft as provisional with completeness", "830" in pg.inner_text("main") and "1/12 months" in pg.inner_text("main"))
         nav(pg,"Organisation"); pg.wait_for_selector("[aria-label=Industry]"); pg.fill("[aria-label=Industry]","Manufacturing"); pg.click("button:has-text('Save profile')"); pg.wait_for_selector("[role=status]:has-text('saved')"); ok("organisation profile saved to the database", True)
         pg.fill("[aria-label='Facilities Name']","Plant 3"); pg.locator("section:has(h2:text-is('Facilities'))").get_by_role("button", name="Add").click(); pg.wait_for_selector("td:text-is('Plant 3')"); ok("facility added", True)
         pg.fill("[aria-label='Facilities Name']","plant 3"); pg.locator("section:has(h2:text-is('Facilities'))").get_by_role("button", name="Add").click(); pg.wait_for_selector("[role=alert]"); ok("duplicate facility name rejected with error", True)
@@ -106,7 +112,7 @@ with sync_playwright() as p:
         out(pg)
         # ---- other client: tenant isolation in the UI
         login(pg,6); pg.wait_for_url("**/dashboard"); ok("other client sees only its own organisation", "ABC Manufacturing" not in pg.inner_text("[aria-label=Organisation]"))
-        nav(pg,"Activity register"); pg.wait_for_selector("text=No Scope 1 records match"); pg.goto(base+"/records/"+S["rec"]); pg.wait_for_selector("[role=alert]:has-text('Not found')"); ok("direct link to another organisation's record is refused", "Not found" in pg.inner_text("[role=alert]")); out(pg)
+        nav(pg,"Activity register"); pg.wait_for_selector("text=No records match these filters"); pg.goto(base+"/records/"+S["rec"]); pg.wait_for_selector("[role=alert]:has-text('Not found')"); ok("direct link to another organisation's record is refused", "Not found" in pg.inner_text("[role=alert]")); out(pg)
         # ---- invitation acceptance
         pg2 = newpage(b); pg2.goto(base+"/accept-invite"); pg2.wait_for_selector("[role=alert]"); ok("accept-invite without a valid link explains the problem", "invalid or has expired" in pg2.inner_text("[role=alert]"))
         tok = json.load(urllib.request.urlopen("http://127.0.0.1:54321/__mint?n=5"))["token"]

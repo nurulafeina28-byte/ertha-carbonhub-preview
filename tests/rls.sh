@@ -321,3 +321,25 @@ cnt "Client factors: org A cannot see org B's factor versions" "$(U 4)" "emissio
 cnt "Client factors: shared factors stay visible to everyone" "$(U 6)" "emission_factors where code='TEST'" 1
 t "Client factors: consultant cannot create client factors" fail "$(U 2)" "insert into emission_factors(code,category,activity_type,unit,gas_coverage,org_id) values ('A-X','scope2_electricity','electricity','kWh','CO2e','$A')"
 t "Client factors: a used factor cannot move to a client" fail "$(U 1)" "update emission_factors set org_id='$A' where code='TEST'"
+# ---------------- Step 3: reporting frameworks (migration 0011) ----------------
+P -d ch -c "update reporting_periods set status='open' where id='$PA'" >/dev/null
+GRI1=$(P -d ch -Atc "select id from framework_disclosures where framework='GRI' and code='305-5'")
+cnt "Step3 every signed-in user can read the disclosure catalogue" "$(U 6)" "framework_disclosures" "$(P -d ch -Atc 'select count(*) from framework_disclosures')"
+t "Step3 consultant cannot change the disclosure catalogue" fail "$(U 2)" "update framework_disclosures set title='x' where id='$GRI1'"
+t "Step3 consultant chooses GRI for org A" ok "$(U 2)" "insert into org_frameworks(org_id,framework) values ('$A','GRI')"
+t "Step3 data owner cannot choose frameworks" fail "$(U 4)" "insert into org_frameworks(org_id,framework) values ('$A','BURSA')"
+t "Step3 org B cannot choose frameworks for org A" fail "$(U 6)" "insert into org_frameworks(org_id,framework) values ('$A','SEDG')"
+t "Step3 unknown framework is refused" fail "$(U 2)" "insert into org_frameworks(org_id,framework) values ('$A','XYZ')"
+t "Step3 client admin writes an answer" ok "$(U 3)" "insert into disclosure_responses(org_id,period_id,disclosure_id,response) values ('$A','$PA','$GRI1','Draft answer')"
+t "Step3 data owner cannot write answers" fail "$(U 4)" "update disclosure_responses set response='x' where org_id='$A'"
+t "Step3 answer cannot point at another client's period" fail "$(U 2)" "insert into disclosure_responses(org_id,period_id,disclosure_id,response) values ('$A','b1b1b1b1-0000-0000-0000-000000000000','$GRI1','x')"
+t "Step3 empty answer cannot be marked ready" fail "$(U 2)" "update disclosure_responses set status='ready', response=' ' where org_id='$A'"
+cnt "Step3 org B cannot read org A's answers" "$(U 6)" "disclosure_responses" 0
+cnt "Step3 management can read their own answers" "$(U 5)" "disclosure_responses where org_id='$A'" 1
+t "Step3 answers cannot be deleted" fail "$(U 2)" "delete from disclosure_responses where org_id='$A'"
+t "Step3 consultant closes the period" ok "$(U 2)" "update reporting_periods set status='closed' where id='$PA'"
+t "Step3 closed period locks written answers" fail "$(U 2)" "update disclosure_responses set response='changed' where org_id='$A'"
+P -d ch -c "update reporting_periods set status='open' where id='$PA'" >/dev/null
+cnt "Step3 answers are in the audit log" "$(U 2)" "audit_logs where table_name='disclosure_responses' and org_id='$A'" 1
+dapi "Step3 Data API cannot read answers directly" fail "$(U 2)" "do \$\$ begin if (select count(*) from disclosure_responses) = 0 then raise exception 'blocked'; end if; end \$\$;"
+dapi "Step3 Data API cannot choose frameworks directly" fail "$(U 2)" "insert into org_frameworks(org_id,framework) values ('$A','SEDG')"

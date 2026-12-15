@@ -46,6 +46,12 @@ for (const [code, area, unit, q] of [['PE-HEADCOUNT', 'people', 'people', 180], 
   await mk({ scope: 0, category: area, fuel_type: code, unit, quantity: q, reporting_month: '2025-01', facility_id: null });
 const esgS = await go(U.CONS, 'GET', `/api/esg/summary?org=${ORG}&period=${PERIOD}`); if (!(esgS.derived.water_withdrawn_m3 > 0 && esgS.derived.ltifr_per_million_hours !== null)) throw new Error('ESG sample data check failed');
 console.log(`ESG SAMPLE DATA: water withdrawn ${esgS.derived.water_withdrawn_m3} m3, waste generated ${esgS.derived.waste_generated_t} t, LTIFR ${esgS.derived.ltifr_per_million_hours} per million hours.`);
+// Step 3 SAMPLE: GRI and Bursa chosen, with one sample written answer. Completeness is worked out from the approved data above.
+for (const fw of ['GRI', 'BURSA']) await go(U.CONS, 'PUT', `/api/frameworks?org=${ORG}`, { framework: fw });
+const fd = await go(U.CONS, 'GET', `/api/frameworks/disclosures?org=${ORG}&period=${PERIOD}&framework=GRI`); const d305 = fd.frameworks[0].disclosures.find((x: any) => x.code === '305-1');
+if (!(d305.values[0]?.value > 0)) throw new Error('framework sample check failed: GRI 305-1 has no approved Scope 1 value');
+await go(U.CONS, 'PUT', `/api/frameworks/responses?org=${ORG}`, { period_id: PERIOD, disclosure_id: fd.frameworks[0].disclosures.find((x: any) => x.code === '2-9').id, response: 'SAMPLE: The board has five directors, two of them independent, and an audit and risk committee that oversees sustainability matters.', status: 'draft' });
+console.log(`FRAMEWORK SAMPLE: GRI ${fd.frameworks[0].counts.complete} complete, ${fd.frameworks[0].counts.partial} partial, ${fd.frameworks[0].counts.missing} missing of ${fd.frameworks[0].total}.`);
 const inv = await go(U.CONS, 'GET', `/api/inventory?org=${ORG}&period=${PERIOD}`); const c = inv.completeness; const f = (x: number) => x.toFixed(3);
 console.log(`SAMPLE DATA loaded for ABC Manufacturing FY2025. Approved (tCO2e): Scope 1 ${f(inv.approved.scope1)}, Scope 2 location ${f(inv.approved.scope2_location)} / market ${f(inv.approved.scope2_market)}, Scope 3 ${f(inv.approved.scope3)}; total location ${f(inv.approved.total_location)}, market ${f(inv.approved.total_market)}.`);
 console.log(`Records by scope (total/approved/pending/draft/clarification/rejected): ` + [1, 2, 3].map((s) => `S${s} ${c[s].total}/${c[s].approved}/${c[s].pending}/${c[s].draft}/${c[s].clarification}/${c[s].rejected}`).join('  '));

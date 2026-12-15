@@ -2,7 +2,7 @@
 // with that user's id inside one transaction, so PostgreSQL RLS is the access control. The service-role key is used ONLY for invitations, after a DB permission check.
 import http from 'node:http'; import crypto from 'node:crypto'; import fs from 'node:fs'; import path from 'node:path'; import { pathToFileURL } from 'node:url'; import pg from 'pg'; import { createClient } from '@supabase/supabase-js';
 import { calculate, type Factor } from './lib/engine/calc.ts'; import { makeVerifier, AuthError, type Identity } from './lib/auth.ts'; import { makeStorage, type Storage } from './lib/storage.ts';
-import { validateEvidence, safeName } from './lib/files.ts'; import { parseCsv, parseXlsx, toObjects, toObjectsWith, toCsv, toXlsx, templateCsv } from './lib/io.ts'; import { insertVersion, sourceUrl, FACTOR_REQUIRED, factorTemplateCsv, yesNo } from './lib/factors.ts'; import { checkRecord } from './lib/quality.ts'; import { extRoute } from './lib/ext.ts'; import { esgRoute } from './lib/esg.ts'; import { calcFor } from './lib/calcfor.ts'; import { validFactorCategory } from './lib/catalogue.ts';
+import { validateEvidence, safeName } from './lib/files.ts'; import { parseCsv, parseXlsx, toObjects, toObjectsWith, toCsv, toXlsx, templateCsv } from './lib/io.ts'; import { insertVersion, sourceUrl, FACTOR_REQUIRED, factorTemplateCsv, yesNo } from './lib/factors.ts'; import { checkRecord } from './lib/quality.ts'; import { extRoute } from './lib/ext.ts'; import { esgRoute } from './lib/esg.ts'; import { frameworkRoute } from './lib/frameworks.ts'; import { calcFor } from './lib/calcfor.ts'; import { validFactorCategory } from './lib/catalogue.ts';
 pg.types.setTypeParser(1082, (v: string) => v);
 const PROD = process.env.NODE_ENV === 'production';
 const DB_URL = process.env.DATABASE_URL ?? (PROD ? '' : 'postgres://postgres:dev@127.0.0.1/carbonhub_dev');
@@ -191,6 +191,7 @@ async function route(req: http.IncomingMessage, url: URL, id: Identity, token: s
       const xl = url.searchParams.get('format') === 'xlsx'; return { raw: { type: xl ? 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' : 'text/csv', name: `activity_register.${xl ? 'xlsx' : 'csv'}`, data: xl ? await toXlsx(head, body, 'Activity register') : Buffer.from(toCsv(head, body)) } }; }
     const ext = await extRoute(m, p, url, c, id, { HttpErr, readBody, filtersOf, recordRows, nameMap, req, where }); if (ext) return ext;
     const esg = await esgRoute(m, p, url, c, { HttpErr, readBody, recordRows, req }); if (esg) return esg;
+    const fwk = await frameworkRoute(m, p, url, c, id, { HttpErr, readBody, recordRows, nameMap, req }); if (fwk) return fwk;
     throw new HttpErr(404, 'Unknown endpoint');
   }); } catch (e) { if (e instanceof RollbackWith) return { code: 200, body: e.body }; throw e; }
 }

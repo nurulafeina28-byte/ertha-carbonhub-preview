@@ -527,3 +527,27 @@ test('Client factors: a client\'s own factor is used first for that client only,
   await call(SUPER, 'PUT', `/api/factors/${f.data.id}`, { active: false }); for (const x of (await call(SUPER, 'GET', '/api/factor-versions')).data.filter((v: any) => v.code === 'ABC-LPG')) await call(SUPER, 'PUT', `/api/factors/${x.factor_id}`, { active: false });
   assert.equal((await call(OWNER, 'POST', '/api/preview', rec({ fuel_type: 'petrol', quantity: 10 }))).data.factorSet, 'shared');
 });
+
+// ---------------- Step 3: reporting frameworks ----------------
+test('Frameworks: choose frameworks, see completeness from approved data, write answers, download a draft report', async () => {
+  assert.equal((await call(OWNER, 'PUT', `/api/frameworks?org=${ORG}`, { framework: 'GRI' })).status, 403, 'data owners cannot choose frameworks');
+  assert.equal((await call(OTHER, 'GET', `/api/frameworks?org=${ORG}`)).status, 403, 'other clients cannot see them');
+  assert.equal((await call(CONS, 'PUT', `/api/frameworks?org=${ORG}`, { framework: 'NOPE' })).status, 400);
+  for (const f of ['GRI', 'BURSA']) assert.equal((await call(CONS, 'PUT', `/api/frameworks?org=${ORG}`, { framework: f })).status, 200);
+  const list = (await call(MGMT, 'GET', `/api/frameworks?org=${ORG}`)).data; assert.deepEqual(list.filter((x: any) => x.active).map((x: any) => x.framework), ['GRI', 'BURSA']); assert.ok(list.every((x: any) => x.disclosures > 0));
+  const d = (await call(MGMT, 'GET', `/api/frameworks/disclosures?org=${ORG}&period=${PERIOD}`)).data; assert.deepEqual(d.frameworks.map((f: any) => f.framework), ['GRI', 'BURSA']); assert.match(d.note, /not a statement that the report complies/);
+  const gri = d.frameworks[0]; assert.ok(gri.disclosures.every((x: any) => ['complete', 'partial', 'missing'].includes(x.status))); assert.equal(gri.counts.complete + gri.counts.partial + gri.counts.missing, gri.total);
+  const inv = (await call(MGMT, 'GET', `/api/inventory?org=${ORG}&period=${PERIOD}`)).data; const s1 = gri.disclosures.find((x: any) => x.code === '305-1');
+  if (inv.approved.scope1 > 0) assert.ok(Math.abs(s1.values[0].value - inv.approved.scope1) < 1e-6, 'GRI 305-1 equals the approved Scope 1 inventory'); else assert.equal(s1.status, 'missing');
+  const n = gri.disclosures.find((x: any) => x.code === '305-5'); assert.equal(n.status, 'missing');
+  assert.equal((await call(OWNER, 'PUT', `/api/frameworks/responses?org=${ORG}`, { period_id: PERIOD, disclosure_id: n.id, response: 'x' })).status, 403);
+  assert.equal((await call(CONS, 'PUT', `/api/frameworks/responses?org=${ORG}`, { period_id: PERIOD, disclosure_id: n.id, response: '  ', status: 'ready' })).status, 400);
+  assert.equal((await call(ADM, 'PUT', `/api/frameworks/responses?org=${ORG}`, { period_id: PERIOD, disclosure_id: n.id, response: 'LED retrofit reduced electricity use (sample).', status: 'draft' })).status, 200);
+  assert.equal((await call(MGMT, 'GET', `/api/frameworks/disclosures?org=${ORG}&period=${PERIOD}&framework=GRI`)).data.frameworks[0].disclosures.find((x: any) => x.code === '305-5').status, 'partial');
+  assert.equal((await call(CONS, 'PUT', `/api/frameworks/responses?org=${ORG}`, { period_id: PERIOD, disclosure_id: n.id, response: 'LED retrofit reduced electricity use (sample).', status: 'ready' })).status, 200);
+  const after = (await call(MGMT, 'GET', `/api/frameworks/disclosures?org=${ORG}&period=${PERIOD}&framework=GRI`)).data.frameworks[0].disclosures.find((x: any) => x.code === '305-5'); assert.equal(after.status, 'complete'); assert.ok(after.response.by);
+  const pdf = await fetch(base + `/api/frameworks/report?org=${ORG}&period=${PERIOD}&framework=GRI&format=pdf`, { headers: { authorization: 'Bearer ' + await tokenFor(MGMT) } }); assert.equal(pdf.status, 200); assert.equal(pdf.headers.get('content-type'), 'application/pdf'); assert.equal(Buffer.from(await pdf.arrayBuffer()).subarray(0, 4).toString(), '%PDF');
+  const csv = await (await fetch(base + `/api/frameworks/report?org=${ORG}&period=${PERIOD}&framework=BURSA&format=csv`, { headers: { authorization: 'Bearer ' + await tokenFor(MGMT) } })).text(); assert.match(csv, /does not state compliance/); assert.match(csv, /C11\(a\)/);
+  const xl = await fetch(base + `/api/frameworks/report?org=${ORG}&period=${PERIOD}&framework=GRI&format=xlsx`, { headers: { authorization: 'Bearer ' + await tokenFor(MGMT) } }); assert.equal(xl.status, 200);
+  assert.equal((await call(OTHER, 'GET', `/api/frameworks/report?org=${ORG}&period=${PERIOD}&framework=GRI&format=csv`)).status, 403);
+});

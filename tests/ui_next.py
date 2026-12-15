@@ -13,7 +13,7 @@ def login(pg, n, pw="correct-horse"):
     pg.goto(base+"/login"); pg.fill("input[type=email]", f"demo{n}@example.invalid"); pg.fill("input[type=password]", pw); pg.click("button:has-text('Sign in')")
 def out(pg): pg.click("button:has-text('Sign out')"); pg.wait_for_url("**/login")
 def settle(pg): pg.wait_for_selector("[role=status]:has-text('Loading')", state='detached')
-PATHS = {'Dashboard': '/dashboard', 'Scope 1 emissions': '/scope1', 'Scope 2 emissions': '/scope2', 'Scope 3 emissions': '/scope3', 'ESG data': '/esg', 'Activity register': '/records', 'New record': '/records/new', 'Data quality': '/quality', 'Emission factors': '/factors', 'Reports': '/reports', 'Organisation': '/settings', 'Users': '/users', 'Pending approvals': '/approvals', 'Client organisations': '/clients', 'Overview': '/overview'}
+PATHS = {'Dashboard': '/dashboard', 'Scope 1 emissions': '/scope1', 'Scope 2 emissions': '/scope2', 'Scope 3 emissions': '/scope3', 'ESG data': '/esg', 'Frameworks': '/frameworks', 'Activity register': '/records', 'New record': '/records/new', 'Data quality': '/quality', 'Emission factors': '/factors', 'Reports': '/reports', 'Organisation': '/settings', 'Users': '/users', 'Pending approvals': '/approvals', 'Client organisations': '/clients', 'Overview': '/overview'}
 def nav(pg, t): pg.click(f"nav >> a:text-is('{t}')"); pg.wait_for_url("**" + PATHS[t]); settle(pg)
 with sync_playwright() as p:
     b = p.chromium.launch()
@@ -67,6 +67,14 @@ with sync_playwright() as p:
         pg.select_option("[aria-label='ESG indicator']","WA-WITHDRAW-THIRD"); pg.fill("[aria-label='ESG month']","2025-05"); pg.fill("[aria-label='ESG value']","830"); pg.fill("[aria-label='ESG description']","Water bill May (UI test)"); pg.click("button:has-text('Save draft')")
         pg.wait_for_url(re.compile(r".*/records/[0-9a-f-]{36}$")); pg.wait_for_selector("text=ESG value"); ok("ESG entry saved as a draft and opened in the normal record workflow", "830 m3" in pg.inner_text("main") and "Submit for review" in pg.inner_text("main"))
         nav(pg,"ESG data"); pg.wait_for_selector("text=Indicators and completeness"); ok("ESG table shows the draft as provisional with completeness", "830" in pg.inner_text("main") and "1/12 months" in pg.inner_text("main"))
+        # ---- Step 3: reporting frameworks (consultant chooses GRI, sees completeness, writes an answer, downloads a draft report)
+        nav(pg,"Frameworks"); pg.wait_for_selector("text=No frameworks chosen yet"); ok("Frameworks page explains that none are chosen yet", True)
+        pg.click("button:has-text('Choose frameworks')"); pg.click("[aria-label='Report GRI']"); pg.wait_for_selector("text=GRI Standards: "); m=pg.inner_text("main")
+        ok("GRI disclosures listed with status and no compliance claim", "305-1" in m and "Missing" in m and "not a statement that the report complies" in m)
+        row=pg.locator("tr", has_text="Reduction of GHG emissions"); row.get_by_role("button", name="Write answer").click(); pg.fill("[aria-label='Answer 305-5']","LED retrofit (UI test)"); pg.click("button:has-text('Save and mark ready')")
+        pg.wait_for_selector("text=Answer saved and marked ready"); settle(pg); ok("written answer saved and the disclosure turns complete", "Complete" in pg.locator("tr", has_text="Reduction of GHG emissions").first.inner_text() and "LED retrofit (UI test)" in pg.inner_text("main"))
+        with pg.expect_download() as dl: pg.click("button:has-text('Download GRI PDF')")
+        ok("draft GRI report downloads as PDF", dl.value.suggested_filename.endswith(".pdf"))
         nav(pg,"Organisation"); pg.wait_for_selector("[aria-label=Industry]"); pg.fill("[aria-label=Industry]","Manufacturing"); pg.click("button:has-text('Save profile')"); pg.wait_for_selector("[role=status]:has-text('saved')"); ok("organisation profile saved to the database", True)
         pg.fill("[aria-label='Facilities Name']","Plant 3"); pg.locator("section:has(h2:text-is('Facilities'))").get_by_role("button", name="Add").click(); pg.wait_for_selector("td:text-is('Plant 3')"); ok("facility added", True)
         pg.fill("[aria-label='Facilities Name']","plant 3"); pg.locator("section:has(h2:text-is('Facilities'))").get_by_role("button", name="Add").click(); pg.wait_for_selector("[role=alert]"); ok("duplicate facility name rejected with error", True)

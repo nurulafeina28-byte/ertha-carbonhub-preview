@@ -44,9 +44,15 @@ export async function esgRoute(m: string, p: string, url: URL, c: any, H: any): 
   if (m === 'PUT' && p === '/api/esg/metrics') { const b = await json(); if (!/^[0-9a-f-]{36}$/.test(String(b.metric_id ?? ''))) throw new HttpErr(400, 'metric_id is required');
     if (!(await c.query('select is_org_manager($1) ok', [org])).rows[0].ok) throw new HttpErr(403, 'Only a consultant or client administrator can choose indicators');
     await c.query('insert into org_esg_metrics(org_id, metric_id, active) values ($1,$2,$3) on conflict (org_id, metric_id) do update set active = excluded.active, updated_at = now()', [org, b.metric_id, b.active !== false]); return { body: { ok: true } }; }
-  if (m === 'GET' && p === '/api/esg/summary') {
+  if (m === 'GET' && p === '/api/esg/summary') return { body: await esgSummary(c, org, url.searchParams.get('period'), H) };
+  return null;
+}
+
+// ESG summary for one client and period (latest period when none is given). Also used by the framework disclosures (step 3).
+export async function esgSummary(c: any, org: string, period: string | null, H: any) {
+  {
     const periods = (await c.query('select id, label, start_date, end_date, status from reporting_periods where org_id=$1 order by start_date desc', [org])).rows;
-    const pid = url.searchParams.get('period') || periods[0]?.id; const pe = periods.find((x: any) => x.id === pid); if (!pe) return { body: { period: null, periods, areas: [], derived: derived({}), gridElectricity_kWh: null } };
+    const pid = period || periods[0]?.id; const pe = periods.find((x: any) => x.id === pid); if (!pe) return { period: null, periods, areas: [], derived: derived({}), totals: {}, gridElectricity_kWh: null };
     const metrics = (await c.query(`select m.* from esg_metrics m join org_esg_metrics o on o.metric_id = m.id and o.org_id = $1 and o.active where m.active order by m.sort, m.code`, [org])).rows;
     const rows = (await H.recordRows(c, org, { period: pe.id, scope: '0' })).filter((r: any) => r.status !== 'rejected'); const months = periodMonths(pe.start_date, pe.end_date);
     const totals: Record<string, number> = {};
@@ -60,7 +66,6 @@ export async function esgRoute(m: string, p: string, url: URL, c: any, H: any): 
         monthsWithData: Math.min(have, expected), monthsExpected: expected, completenessPct: expected ? Math.round((Math.min(have, expected) / expected) * 100) : null, byMonth }; });
     const grid = (await c.query(`select quantity, unit from approved_emissions where org_id=$1 and period_id=$2 and scope=2 and category='electricity'`, [org, pe.id])).rows;
     let kwh: number | null = null; for (const g of grid) { try { kwh = (kwh ?? 0) + convert(Number(g.quantity), g.unit, 'kWh'); } catch { /* non-energy unit: not counted */ } }
-    return { body: { period: pe, periods, months, areas: AREAS.map((a) => ({ area: a, label: AREA_LABEL[a], metrics: out.filter((x: any) => x.area === a) })).filter((a) => a.metrics.length), derived: derived(totals),
-      gridElectricity_kWh: kwh === null ? null : Math.round(kwh * 1e6) / 1e6, note: 'Figures are approved data unless marked provisional. Grid electricity comes from approved Scope 2 records, so it is not entered twice. Ratios use only approved values.' } }; }
-  return null;
+    return { period: pe, periods, months, areas: AREAS.map((a) => ({ area: a, label: AREA_LABEL[a], metrics: out.filter((x: any) => x.area === a) })).filter((a) => a.metrics.length), derived: derived(totals), totals, metrics: out,
+      gridElectricity_kWh: kwh === null ? null : Math.round(kwh * 1e6) / 1e6, note: 'Figures are approved data unless marked provisional. Grid electricity comes from approved Scope 2 records, so it is not entered twice. Ratios use only approved values.' }; }
 }

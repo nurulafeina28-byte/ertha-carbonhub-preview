@@ -313,3 +313,11 @@ t "Step2 consultant closes the period" ok "$(U 2)" "update reporting_periods set
 t "Step2 closed period blocks ESG entries too" fail "$(U 4)" "$NEW (gen_random_uuid(),'$A','$PA','$F',0,'water','WA-WITHDRAW-THIRD','2025-11-01',5,'m3')"
 t "Step2 consultant reopens the period" ok "$(U 2)" "update reporting_periods set status='open' where id='$PA'"
 cnt "Step2 indicator choices are in the audit log" "$(U 2)" "audit_logs where table_name='org_esg_metrics' and org_id='$A'" 3
+# ---------------- Client-specific factor sets (migration 0010) ----------------
+t "Client factors: super admin adds a factor only for org B" ok "$(U 1)" "insert into emission_factors(id,code,category,activity_type,unit,gas_coverage,org_id) values ('f0f0f0f0-0000-0000-0000-0000000000bb','B-ONLY','scope2_electricity','electricity','kWh','CO2e','$B'); insert into emission_factor_versions(factor_id,version,value,effective_year) values ('f0f0f0f0-0000-0000-0000-0000000000bb',1,0.5,2025)"
+cnt "Client factors: org B user sees its own factor" "$(U 6)" "emission_factors where code='B-ONLY'" 1
+cnt "Client factors: org A consultant cannot see org B's factor" "$(U 2)" "emission_factors where code='B-ONLY'" 0
+cnt "Client factors: org A cannot see org B's factor versions" "$(U 4)" "emission_factor_versions where factor_id='f0f0f0f0-0000-0000-0000-0000000000bb'" 0
+cnt "Client factors: shared factors stay visible to everyone" "$(U 6)" "emission_factors where code='TEST'" 1
+t "Client factors: consultant cannot create client factors" fail "$(U 2)" "insert into emission_factors(code,category,activity_type,unit,gas_coverage,org_id) values ('A-X','scope2_electricity','electricity','kWh','CO2e','$A')"
+t "Client factors: a used factor cannot move to a client" fail "$(U 1)" "update emission_factors set org_id='$A' where code='TEST'"

@@ -1,0 +1,221 @@
+{
+ "factors_imported": [
+  {
+   "ef_id": "EF003",
+   "code": "ETT-EF003",
+   "activity": "Grid electricity",
+   "verified": true,
+   "source": "MYenergystat"
+  },
+  {
+   "ef_id": "EF004",
+   "code": "ETT-EF004",
+   "activity": "Water Consumption",
+   "verified": true,
+   "source": "Air Selangor SR2025"
+  },
+  {
+   "ef_id": "EF005",
+   "code": "ETT-EF005",
+   "activity": "Domestic Waste (Landfill)",
+   "verified": true,
+   "source": "DEFRA"
+  },
+  {
+   "ef_id": "EF006",
+   "code": "ETT-EF006",
+   "activity": "Metal: Mixed Cans",
+   "verified": true,
+   "source": "DEFRA"
+  },
+  {
+   "ef_id": "EF007",
+   "code": "ETT-EF007",
+   "activity": "Paper and board: board",
+   "verified": true,
+   "source": "DEFRA"
+  },
+  {
+   "ef_id": "EF008",
+   "code": "ETT-EF008",
+   "activity": "Paper and board: mixed",
+   "verified": true,
+   "source": "DEFRA"
+  },
+  {
+   "ef_id": "EF009",
+   "code": "ETT-EF009",
+   "activity": "Plastics",
+   "verified": true,
+   "source": "DEFRA"
+  },
+  {
+   "ef_id": "EF010",
+   "code": "ETT-EF010",
+   "activity": "National rail",
+   "verified": true,
+   "source": "DEFRA"
+  },
+  {
+   "ef_id": "EF011",
+   "code": "ETT-EF011",
+   "activity": "Business Car",
+   "verified": true,
+   "source": "DEFRA"
+  },
+  {
+   "ef_id": "EF012",
+   "code": "ETT-EF012",
+   "activity": "International Flight",
+   "verified": true,
+   "source": "DEFRA"
+  },
+  {
+   "ef_id": "EF013",
+   "code": "ETT-EF013",
+   "activity": "Car (average) - Diesel",
+   "verified": true,
+   "source": "DEFRA"
+  },
+  {
+   "ef_id": "EF014",
+   "code": "ETT-EF014",
+   "activity": "Car (average) - Petrol",
+   "verified": true,
+   "source": "DEFRA"
+  },
+  {
+   "ef_id": "EF015",
+   "code": "ETT-EF015",
+   "activity": "Car (Large) - Diesel",
+   "verified": true,
+   "source": "DEFRA"
+  },
+  {
+   "ef_id": "EF016",
+   "code": "ETT-EF016",
+   "activity": "Car (Large) - Petrol",
+   "verified": true,
+   "source": "DEFRA"
+  },
+  {
+   "ef_id": "EF017",
+   "code": "ETT-EF017",
+   "activity": "Bus",
+   "verified": true,
+   "source": "DEFRA"
+  },
+  {
+   "ef_id": "EF018",
+   "code": "ETT-EF018",
+   "activity": "Motorbike (average)",
+   "verified": true,
+   "source": "DEFRA"
+  },
+  {
+   "ef_id": "EF019",
+   "code": "ETT-EF019",
+   "activity": "Train",
+   "verified": true,
+   "source": "DEFRA"
+  },
+  {
+   "ef_id": "EF020",
+   "code": "ETT-EF020",
+   "activity": "MRT",
+   "verified": true,
+   "source": "DEFRA"
+  },
+  {
+   "ef_id": "EF021",
+   "code": "ETT-EF021",
+   "activity": "Walk",
+   "verified": false,
+   "source": null
+  },
+  {
+   "ef_id": "EF022",
+   "code": "ETT-EF022",
+   "activity": "LRT",
+   "verified": true,
+   "source": "DEFRA"
+  }
+ ],
+ "factors_skipped": [
+  {
+   "ef_id": "EF001",
+   "activity": "Diesel (average biofuel blend)",
+   "reason": "No EF_ID or no activity rows use it",
+   "source": "DEFRA",
+   "values": {
+    "2025": 2.53763,
+    "2026": 2.55035
+   }
+  },
+  {
+   "ef_id": "EF002",
+   "activity": "Petrol (100% mineral petrol)",
+   "reason": "No EF_ID or no activity rows use it",
+   "source": "DEFRA",
+   "values": {
+    "2025": 2.32567,
+    "2026": 2.33955
+   }
+  },
+  {
+   "ef_id": null,
+   "activity": "Wastewater",
+   "reason": "No EF_ID or no activity rows use it",
+   "source": null,
+   "values": {
+    "2025": null,
+    "2026": 0.17088
+   }
+  },
+  {
+   "ef_id": null,
+   "activity": "aa",
+   "reason": "No EF_ID or no activity rows use it",
+   "source": null,
+   "values": {
+    "2025": 100,
+    "2026": 100
+   }
+  }
+ ],
+ "factor_notes": [],
+ "rows_skipped": [
+  {
+   "record_id": "R00038",
+   "date": "2026-02-01",
+   "activity": "Water consumption",
+   "quantity": 0,
+   "reason": "Quantity is empty or zero; CarbonHub needs a quantity greater than zero"
+  },
+  {
+   "record_id": null,
+   "activity": "aa",
+   "reason": "Not a valid activity row (placeholder or empty)"
+  }
+ ],
+ "rows_by_year": {
+  "2025": 179,
+  "2026": 372
+ },
+ "tracker_totals_kg": {
+  "2025": {
+   "electricity": 16229.68,
+   "cat1": 8.2928,
+   "cat7": 10866.132032,
+   "cat6": 19209.29803
+  },
+  "2026": {
+   "electricity": 13234.9,
+   "cat1": 5.7013,
+   "cat5": 50.316938,
+   "cat7": 25091.425472,
+   "cat6": 29874.77363
+  }
+ },
+ "activity_notes": []
+}

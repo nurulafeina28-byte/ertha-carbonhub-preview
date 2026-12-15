@@ -7,6 +7,7 @@ WEB=${WEB_PORT:-3000}; rm -rf .data/evidence; scripts/dev-db.sh || exit 1
 [ -d web/node_modules ] || (cd web && npm install --silent); (cd web && npm run build >/tmp/web-build.log 2>&1) || { echo "web build failed, see /tmp/web-build.log"; exit 1; }
 node --experimental-strip-types tests/mock-gotrue.ts & node --experimental-strip-types server.ts >/tmp/api.log 2>&1 & (cd web && exec npx next start -p $WEB >/tmp/web.log 2>&1) & trap 'kill $(jobs -p) 2>/dev/null' EXIT; sleep 5
 node --experimental-strip-types scripts/demo-data.ts || { echo "demo data failed"; exit 1; }
+node --experimental-strip-types scripts/company/company-data.ts || { echo "company data failed"; exit 1; }
 [ "$1" = "--check" ] && { curl -sf http://127.0.0.1:$WEB/login >/dev/null && echo "web app reachable"; exit 0; }
 cat <<MSG
 

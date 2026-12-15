@@ -5,7 +5,7 @@ A browser link to the **real application** (the unchanged Next.js web app, Carbo
 ## How it is put together
 
 `deploy/launcher.mjs` starts, inside one web service:
-- a private PostgreSQL 16 database used only by this preview (it runs inside the service, holds sample data only, and is rebuilt from scratch every time the service starts);
+- a private PostgreSQL 16 database used only by this preview (it runs inside the service, holds the sample company plus the company data from `data/company/` (the client Carbon Emission Tracker, including real employee names in commuting descriptions), and is rebuilt from scratch every time the service starts);
 - the app's own mock sign-in service (`tests/mock-gotrue.ts`), the API (`server.ts`) and the Next.js web app, exactly as `npm run demo` does;
 - a front door on the public URL that asks for a **preview access code** before anything else is reachable, then sends `/auth/v1/*` to the mock sign-in service and everything else to the web app. The mock service's test helpers are never reachable from outside.
 

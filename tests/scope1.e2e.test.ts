@@ -513,3 +513,17 @@ test('Step 2: ESG summary shows approved totals, provisional figures, completene
   assert.ok(s.gridElectricity_kWh === null || s.gridElectricity_kWh >= 0); assert.equal((await call(OTHER, 'GET', `/api/esg/summary?org=${ORG}`)).status, 403);
   const rep = await fetch(base + `/api/reports/consolidated_ghg?org=${ORG}&format=csv`, { headers: { authorization: 'Bearer ' + await tokenFor(CONS) } }); assert.ok(rep.status === 200 || rep.status === 404); if (rep.status === 200) assert.ok(!(await rep.text()).includes('WA-WITHDRAW-THIRD'), 'carbon reports leave ESG data out');
 });
+
+// ---------------- Client-specific factor sets ----------------
+test('Client factors: a client\'s own factor is used first for that client only, and is hidden from other clients', async () => {
+  const before = (await call(OWNER, 'POST', '/api/preview', rec({ fuel_type: 'petrol', quantity: 10 }))).data; assert.equal(before.factorSet, 'shared');
+  const f = await call(SUPER, 'POST', '/api/factors', { code: 'ABC-PETROL', category: 'scope1_stationary', activity_type: 'petrol', unit: 'L', value: 2.5, effective_year: 2025, is_illustrative: false, source_org: 'Test Org', source_publication: 'Client factor test', org_id: ORG }); assert.equal(f.status, 201);
+  const after = (await call(OWNER, 'POST', '/api/preview', rec({ fuel_type: 'petrol', quantity: 10 }))).data; assert.equal(after.factorId, 'ABC-PETROL'); assert.equal(after.kgCO2e, 25); assert.equal(after.factorSet, 'client');
+  const mine = (await call(OWNER, 'GET', '/api/factor-versions')).data.find((x: any) => x.code === 'ABC-PETROL'); assert.ok(mine); assert.equal(mine.org_name, 'ABC Manufacturing Sdn. Bhd. (ILLUSTRATIVE DEMO)');
+  assert.ok(!(await call(OTHER, 'GET', '/api/factor-versions')).data.some((x: any) => x.code === 'ABC-PETROL'), 'other client cannot see it');
+  const csvB = Buffer.from('code,category,activity_type,unit,value,effective_year,source_org,source_publication,is_illustrative\nABC-LPG,scope1_stationary,lpg,kg,3.1,2025,Test Org,Client import test,no\n');
+  const imp = await call(SUPER, 'POST', `/api/factors/import?name=f.csv&org=${ORG}`, undefined, csvB); assert.equal(imp.status, 201); assert.equal((await call(OWNER, 'POST', '/api/preview', rec({ fuel_type: 'lpg', unit: 'kg', quantity: 10 }))).data.factorId, 'ABC-LPG');
+  assert.match((await call(SUPER, 'POST', '/api/factors/import?name=f.csv&dry_run=1', undefined, csvB)).data.errors[0].message, /owner/, 'same code cannot switch between client and shared');
+  await call(SUPER, 'PUT', `/api/factors/${f.data.id}`, { active: false }); for (const x of (await call(SUPER, 'GET', '/api/factor-versions')).data.filter((v: any) => v.code === 'ABC-LPG')) await call(SUPER, 'PUT', `/api/factors/${x.factor_id}`, { active: false });
+  assert.equal((await call(OWNER, 'POST', '/api/preview', rec({ fuel_type: 'petrol', quantity: 10 }))).data.factorSet, 'shared');
+});

@@ -413,3 +413,63 @@ test('Phase 1 (S1): calculations are only stored by the server engine; a mismatc
     await assert.rejects(cl.query(`insert into calculation_results(record_id,org_id,kgco2e,trace,factor_version_id,quantity,unit,inputs_md5) select id,org_id,1,'{"kgCO2e":2}',factor_version_id,quantity,unit,record_inputs_md5(r) from activity_records r where id=$1`, [id]), /does not match/);
   } finally { await cl.query('rollback').catch(() => {}); cl.release(); }
 });
+
+// ---------------- Step 1: sharper carbon accounting (ASUENE-inspired roadmap) ----------------
+// TEST VALUES ONLY: arbitrary factor numbers used to check arithmetic and rules, not real emission factors.
+const sf = (o: any) => ({ category: 'scope1_stationary', unit: 'L', effective_year: 2025, is_illustrative: true, source_org: 'Test Org', source_publication: 'Test Publication', ...o });
+test('Step 1: verified factors are preferred over illustrative ones, even when the illustrative one is more specific', async () => {
+  assert.equal((await call(SUPER, 'POST', '/api/factors', sf({ code: 'S1-PREF-ILL', activity_type: 's1pref', geography: 'MY', value: 9 }))).status, 201);
+  let p = await call(OWNER, 'POST', '/api/preview', rec({ fuel_type: 's1pref', quantity: 10 })); assert.equal(p.data.factorId, 'S1-PREF-ILL'); assert.equal(p.data.kgCO2e, 90);
+  assert.equal((await call(SUPER, 'POST', '/api/factors', sf({ code: 'S1-PREF-VER', activity_type: 's1pref', value: 3, is_illustrative: false, source_url: 'https://example.org/test' }))).status, 201);
+  p = await call(OWNER, 'POST', '/api/preview', rec({ fuel_type: 's1pref', quantity: 10 })); assert.equal(p.data.factorId, 'S1-PREF-VER'); assert.equal(p.data.kgCO2e, 30); assert.equal(p.data.illustrative, false); assert.equal(p.data.factorSourceUrl, 'https://example.org/test');
+});
+test('Step 1: an older factor year is used openly, never silently (trace + FACTOR_YEAR_FALLBACK flag)', async () => {
+  assert.equal((await call(SUPER, 'POST', '/api/factors', sf({ code: 'S1-OLD', activity_type: 's1old', value: 2, effective_year: 2023 }))).status, 201);
+  const p = await call(OWNER, 'POST', '/api/preview', rec({ fuel_type: 's1old', quantity: 5 })); assert.equal(p.data.factorYear, 2023); assert.equal(p.data.recordYear, 2025);
+  const id = (await call(OWNER, 'POST', '/api/records', rec({ fuel_type: 's1old', quantity: 5, reporting_month: '2025-04' }))).data.id; const r = (await call(OWNER, 'GET', `/api/records/${id}`)).data;
+  const fl = r.quality.flags.find((f: any) => f.code === 'FACTOR_YEAR_FALLBACK'); assert.ok(fl); assert.match(fl.message, /2025.*2023/);
+  const same = (await call(OWNER, 'POST', '/api/preview', rec())).data; assert.equal(same.factorYear, 2025); assert.equal(same.recordYear, 2025);
+});
+test('Step 1: factors can record a CO2/CH4/N2O split; CO2e is derived and the calculation shows the breakdown', async () => {
+  const bad = await call(SUPER, 'POST', '/api/factors', sf({ code: 'S1-GAS-BAD', activity_type: 's1gasbad', co2: 1, ch4: 0.1, n2o: 0.01 })); assert.equal(bad.status, 400); assert.match(bad.data.error, /GWP/);
+  assert.match((await call(SUPER, 'POST', '/api/factors', sf({ code: 'S1-GAS-BAD', activity_type: 's1gasbad', value: 99, co2: 1, ch4: 0.1, n2o: 0.01, gwp_version: 'AR6' }))).data.error, /does not match/);
+  const ok = await call(SUPER, 'POST', '/api/factors', sf({ code: 'S1-GAS', activity_type: 's1gas', co2: 2, ch4: 0.01, n2o: 0.001, gwp_version: 'AR6' })); assert.equal(ok.status, 201);
+  const v = (await call(SUPER, 'GET', `/api/factors/${ok.data.id}/versions`)).data[0]; assert.equal(Number(v.value), 2 + 0.279 + 0.273); assert.equal(v.gwp_version, 'AR6');
+  const p = await call(OWNER, 'POST', '/api/preview', rec({ fuel_type: 's1gas', quantity: 100 })); assert.equal(p.data.kgCO2e, 255.2); assert.equal(p.data.gwpVersion, 'AR6'); assert.deepEqual(p.data.gasBreakdownKgCO2e, { CO2: 200, CH4: 27.9, N2O: 27.3 });
+  assert.equal((await call(SUPER, 'POST', `/api/factors/${ok.data.id}/versions`, { co2: 2, ch4: 0.01, n2o: 0.001, gwp_version: 'AR5', effective_year: 2026 })).status, 201);
+  assert.equal((await call(SUPER, 'PUT', `/api/factors/${ok.data.id}`, { source_url: 'ftp://nope' })).status, 400);
+});
+const csv = (rows: string[][]) => Buffer.from(rows.map((r) => r.join(',')).join('\n'));
+const H = ['code', 'category', 'activity_type', 'geography', 'unit', 'value', 'co2', 'ch4', 'n2o', 'gwp_version', 'effective_year', 'publication_year', 'source_org', 'source_publication', 'source_url', 'methodology', 'is_illustrative'];
+test('Step 1: bulk factor upload is super-admin only, all-or-nothing, with a dry run', async () => {
+  const tpl = await fetch(base + '/api/factors/import/template', { headers: { authorization: 'Bearer ' + await tokenFor(SUPER) } }); assert.equal(tpl.status, 200); const t = await tpl.text(); assert.match(t, /^code,category/); assert.match(t, /EXAMPLE-/);
+  const good = [H, ['S1-IMP-A', 'scope1_stationary', 's1impa', 'MY', 'L', '1.5', '', '', '', '', '2025', '2025', 'Test Org', 'Test Pub', '', 'test', 'no'], ['S1-IMP-B', 'scope1_stationary', 's1impb', '', 'kg', '', '1', '0', '0.001', 'AR5', '2025', '', 'Test Org', 'Test Pub', '', '', ''], ['ILL-S-DIESEL', 'scope1_stationary', 'diesel', '', 'L', '2.8', '', '', '', '', '2026', '', '', '', '', 'new year', '']];
+  const imp = (uid: string, rows: string[][], dry: boolean, name = 'f.csv') => call(uid, 'POST', `/api/factors/import?name=${name}${dry ? '&dry_run=1' : ''}`, undefined, csv(rows));
+  assert.equal((await imp(CONS, good, true)).status, 403); assert.equal((await imp(OWNER, good, true)).status, 403);
+  const dry = await imp(SUPER, good, true); assert.equal(dry.status, 200); assert.equal(dry.data.valid, 3); assert.equal(dry.data.committed, false); assert.deepEqual(dry.data.results.map((r: any) => r.action), ['new factor', 'new factor', 'new version']);
+  assert.equal((await call(OWNER, 'POST', '/api/preview', rec({ fuel_type: 's1impa', quantity: 1 }))).status, 400, 'dry run saves nothing');
+  const bad = [...good, ['EXAMPLE-X', 'scope1_stationary', 'x', '', 'L', '1', '', '', '', '', '2025', '', '', '', '', '', ''], ['S1-IMP-C', 'scope9', 'x', '', 'L', '1', '', '', '', '', '2025', '', '', '', '', '', ''], ['S1-IMP-D', 'scope1_stationary', 's1impd', '', 'L', '1', '', '', '', '', '2025', '', '', '', '', '', 'no'], ['ILL-S-DIESEL', 'scope1_stationary', 'diesel', '', 'kg', '1', '', '', '', '', '2027', '', '', '', '', '', '']];
+  const b = await imp(SUPER, bad, false); assert.equal(b.data.committed, false); assert.deepEqual(b.data.errors.map((e: any) => e.row), [5, 6, 7, 8]);
+  assert.match(b.data.errors[0].message, /example row/); assert.match(b.data.errors[1].message, /Invalid category/); assert.match(b.data.errors[2].message, /source_org/); assert.match(b.data.errors[3].message, /different unit/);
+  assert.equal((await call(OWNER, 'POST', '/api/preview', rec({ fuel_type: 's1impa', quantity: 1 }))).status, 400, 'nothing saved when any row fails');
+  const before = (await call(SUPER, 'GET', '/api/factor-versions')).data.filter((v: any) => v.code === 'ILL-S-DIESEL').length;
+  const ok = await imp(SUPER, good, false); assert.equal(ok.status, 201); assert.equal(ok.data.committed, true);
+  const pa = await call(OWNER, 'POST', '/api/preview', rec({ fuel_type: 's1impa', quantity: 10 })); assert.equal(pa.data.kgCO2e, 15); assert.equal(pa.data.illustrative, false);
+  const pb = await call(OWNER, 'POST', '/api/preview', rec({ fuel_type: 's1impb', unit: 'kg', quantity: 10 })); assert.equal(pb.data.kgCO2e, 12.65); assert.equal(pb.data.illustrative, true, 'blank is_illustrative = illustrative');
+  const vs = (await call(SUPER, 'GET', '/api/factor-versions')).data.filter((v: any) => v.code === 'ILL-S-DIESEL'); assert.equal(vs.length, before + 1); assert.equal((await call(OWNER, 'POST', '/api/preview', rec())).data.factorYear, 2025, '2025 records keep a 2025 version');
+  assert.equal((await imp(SUPER, good, true)).data.errors.length, 0, 'existing codes become new versions'); assert.equal((await imp(SUPER, [H], true)).status, 400);
+});
+test('Step 1: data checks: calculation errors, big year-on-year changes, missing months', async () => {
+  const f = await call(SUPER, 'POST', '/api/factors', sf({ code: 'S1-CHK', activity_type: 's1chk', value: 1, effective_year: 2024 })); assert.equal(f.status, 201);
+  const ids: string[] = []; for (const [m, q] of [['2025-01', 100], ['2025-03', 100]] as const) ids.push((await call(OWNER, 'POST', '/api/records', rec({ fuel_type: 's1chk', facility_id: PLANT2, quantity: q, reporting_month: m }))).data.id);
+  // last year's January figure, loaded directly (period 2024 is closed to new entries in this test org)
+  await admin.query(`insert into reporting_periods(id,org_id,label,start_date,end_date) values ('a2a2a2a2-0000-0000-0000-000000000000',$1,'FY2024','2024-01-01','2024-12-31') on conflict do nothing`, [ORG]);
+  await admin.query(`insert into activity_records(org_id,period_id,facility_id,scope,category,fuel_type,reporting_month,quantity,unit,status) values ($1,'a2a2a2a2-0000-0000-0000-000000000000',$2,1,'stationary','s1chk','2024-01-01',40,'L','draft'),($1,'a2a2a2a2-0000-0000-0000-000000000000',$2,1,'stationary','s1chk','2024-03-01',90,'L','draft')`, [ORG, PLANT2]);
+  const jan = (await call(OWNER, 'GET', `/api/records/${ids[0]}`)).data, mar = (await call(OWNER, 'GET', `/api/records/${ids[1]}`)).data;
+  const y = jan.quality.flags.find((x: any) => x.code === 'YOY_CHANGE'); assert.ok(y); assert.match(y.message, /\+150%/); assert.ok(!mar.quality.flags.some((x: any) => x.code === 'YOY_CHANGE'), '+11% is not flagged');
+  const q = (await call(CONS, 'GET', `/api/quality?org=${ORG}`)).data; const gap = q.missingMonths.find((g: any) => g.activity === 's1chk' && g.period === 'FY2025'); assert.ok(gap); assert.equal(gap.facility, 'Plant 2'); assert.ok(gap.missing.includes('2025-02') && !gap.missing.includes('2025-01') && gap.missing.length === 10);
+  assert.equal(q.flagInfo.CALC_ERROR.severity, 'error');
+  assert.equal((await call(SUPER, 'PUT', `/api/factors/${f.data.id}`, { active: false })).status, 200);
+  const broken = (await call(OWNER, 'GET', `/api/records/${ids[0]}`)).data; assert.equal(broken.emissions, null); const ce = broken.quality.flags.find((x: any) => x.code === 'CALC_ERROR'); assert.ok(ce); assert.match(ce.message, /No emission factor/);
+  assert.equal((await call(SUPER, 'PUT', `/api/factors/${f.data.id}`, { active: true })).status, 200);
+});

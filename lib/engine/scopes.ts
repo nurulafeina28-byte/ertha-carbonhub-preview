@@ -1,5 +1,5 @@
 // Scope 2 (location + market based) and Scope 3 calculation helpers. Pure functions over factors supplied from the factor library or entered by the user as supplier-specific values.
-import { calculate, convert, type CalcResult, type Factor } from './calc.ts';
+import { calculate, convert, r6, type CalcResult, type Factor } from './calc.ts';
 export const INSTRUMENTS = ['REC', 'GoO', 'PPA', 'green_tariff', 'other'] as const;
 export interface S2Input { quantity: number; unit: string; grid: Factor; residualMix?: Factor; supplier?: Factor; renewable?: { quantity: number; unit?: string; instrumentType: string; reference?: string; emissionFactor?: number } }
 export interface MarketLine { label: string; quantity: number; unit: string; factorKgPerUnit: number; kgCO2e: number }
@@ -12,13 +12,13 @@ export function calcScope2(i: S2Input): { location: CalcResult; market: MarketRe
   if (i.renewable && i.renewable.quantity > 0) { const r = i.renewable;
     if (!(INSTRUMENTS as readonly string[]).includes(r.instrumentType)) throw new Error(`Instrument type must be one of ${INSTRUMENTS.join(', ')}`); if (!r.reference?.trim()) throw new Error('A certificate / contract reference is required for contractual instruments');
     covered = convert(r.quantity, r.unit ?? i.unit, gu); if (covered > total + 1e-9) throw new Error('Quantity covered by instruments cannot exceed total consumption'); const ef = r.emissionFactor ?? 0; if (!Number.isFinite(ef) || ef < 0) throw new Error('Instrument emission factor must be zero or positive');
-    kg += covered * ef; lines.push({ label: `Covered by ${r.instrumentType} (${r.reference})`, quantity: covered, unit: gu, factorKgPerUnit: ef, kgCO2e: covered * ef }); bases.push(`contractual instrument (${r.instrumentType})`);
+    const ckg = r6(covered * ef); kg += ckg; lines.push({ label: `Covered by ${r.instrumentType} (${r.reference})`, quantity: covered, unit: gu, factorKgPerUnit: ef, kgCO2e: ckg }); bases.push(`contractual instrument (${r.instrumentType})`);
     notes.push(ef === 0 ? 'Instrument-covered energy counted at the instrument emission factor of zero. Certificate must be retired for this reporting period and evidence attached.' : `Instrument-covered energy counted at the stated instrument factor ${ef} kgCO2e/${gu}.`); }
   const rest = total - covered;
   if (rest > 1e-9) { const f = i.supplier ?? i.residualMix ?? i.grid; const role = i.supplier ? 'supplier-specific' : i.residualMix ? 'residual mix' : 'grid average (fallback)';
     const r = calculate({ activityValue: rest, activityUnit: gu, factor: f, method: 'electricity' }); kg += r.kgCO2e; lines.push({ label: `Remaining energy: ${role}`, quantity: rest, unit: gu, factorKgPerUnit: r.kgCO2e / rest, kgCO2e: r.kgCO2e }); factors.push(fRef(role, f)); bases.push(role);
     if (!i.supplier && !i.residualMix) notes.push('No supplier-specific or residual-mix factor is available, so the grid-average factor was used for the market-based method on the uncovered portion. Disclose this limitation.'); if (i.supplier) notes.push('Supplier-specific factor was entered by the user; supporting evidence from the supplier is required.'); }
-  return { location, market: { kgCO2e: kg, tCO2e: kg / 1000, basis: bases.join(' + ') || 'none', lines, notes, factors } };
+  kg = r6(kg); return { location, market: { kgCO2e: kg, tCO2e: kg / 1000, basis: bases.join(' + ') || 'none', lines, notes, factors } };
 }
 export interface S3Input { method: 'activity' | 'spend' | 'mass_distance' | 'supplier'; quantity: number; unit: string; distanceKm?: number; factor: Factor }
 export function calcScope3(i: S3Input): CalcResult {

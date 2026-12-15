@@ -267,3 +267,16 @@ t "S1 same user through the CarbonHub API path still works" ok "$(U 4)" "update 
 # every table in public carries the lockout (guards future migrations)
 out=$(P -d ch -At -c "select string_agg(c.relname, ',') from pg_class c join pg_namespace n on n.oid=c.relnamespace where n.nspname='public' and c.relkind='r' and (not exists (select 1 from pg_trigger g where g.tgrelid=c.oid and g.tgname='trg_api_only') or not exists (select 1 from pg_policy p where p.polrelid=c.oid and p.polname='api_only'))")
 [ -z "$out" ] && echo "PASS  every public table has the Data API lockout" || echo "FAIL  tables without the Data API lockout: $out"
+# Step 1 (migration 0008): gas breakdown, GWP set and source link on factors
+FV="insert into emission_factor_versions(factor_id,version,value,effective_year,co2,ch4,n2o,gwp_version) values ('f0f0f0f0-0000-0000-0000-000000000000'"
+t "Step1 super admin can add a version with a gas split matching its CO2e value (AR6)" ok "$(U 1)" "$FV,50,301.9,2026,1,1,1,'AR6')"
+t "Step1 super admin can add a version with a gas split matching its CO2e value (AR5)" ok "$(U 1)" "$FV,51,294,2026,1,1,1,'AR5')"
+t "Step1 gas split that does not match the CO2e value is refused" fail "$(U 1)" "$FV,52,5,2026,1,1,1,'AR6')"
+t "Step1 gas split without a GWP set is refused" fail "$(U 1)" "$FV,53,1,2026,1,null,null,null)"
+t "Step1 unknown GWP set is refused" fail "$(U 1)" "$FV,54,1,2026,1,0,0,'AR4')"
+t "Step1 negative gas value is refused" fail "$(U 1)" "$FV,55,0,2026,-1,0,0.00366300366,'AR6')"
+t "Step1 versions with a gas split stay immutable" fail "$(U 1)" "update emission_factor_versions set co2=2 where factor_id='f0f0f0f0-0000-0000-0000-000000000000' and version=50"
+t "Step1 consultant cannot add factor versions" fail "$(U 2)" "$FV,56,301.9,2026,1,1,1,'AR6')"
+t "Step1 source link must be a web address" fail "$(U 1)" "update emission_factors set source_url='javascript:alert(1)' where code='TEST'"
+t "Step1 source link can be set on a used factor" ok "$(U 1)" "update emission_factors set source_url='https://example.org/factors' where code='TEST'"
+t "Step1 consultant cannot change a source link" fail "$(U 2)" "update emission_factors set source_url='https://evil.example' where code='TEST'"

@@ -60,6 +60,7 @@ with sync_playwright() as p:
         nav(pg,"Emission factors"); pg.wait_for_selector("tbody tr"); n0=pg.locator("tbody tr").count(); pg.fill("[aria-label='Search factors']","petrol"); ok("factor search filters the library", 0<pg.locator("tbody tr").count()<n0)
         pg.select_option("[aria-label='Filter verification']","verified"); pg.wait_for_selector("text=No factors match"); ok("verification filter: no verified factors (all illustrative)", True); ok("consultant cannot edit factors", pg.query_selector("text=Add emission factor") is None)
         nav(pg,"Data quality"); pg.wait_for_selector("text=Missing evidence"); ok("data quality dashboard with flag explanations", "Illustrative emission factor" in pg.inner_text("main") and "Suggested action" in pg.inner_text("main"))
+        pg.wait_for_selector("text=Months with no data"); ok("data quality shows the months-with-no-data panel and the new checks", "Months with no data" in pg.inner_text("main") and "Older emission factor used" in pg.inner_text("main") and "Big change from last year" in pg.inner_text("main"))
         nav(pg,"Organisation"); pg.wait_for_selector("[aria-label=Industry]"); pg.fill("[aria-label=Industry]","Manufacturing"); pg.click("button:has-text('Save profile')"); pg.wait_for_selector("[role=status]:has-text('saved')"); ok("organisation profile saved to the database", True)
         pg.fill("[aria-label='Facilities Name']","Plant 3"); pg.locator("section:has(h2:text-is('Facilities'))").get_by_role("button", name="Add").click(); pg.wait_for_selector("td:text-is('Plant 3')"); ok("facility added", True)
         pg.fill("[aria-label='Facilities Name']","plant 3"); pg.locator("section:has(h2:text-is('Facilities'))").get_by_role("button", name="Add").click(); pg.wait_for_selector("[role=alert]"); ok("duplicate facility name rejected with error", True)
@@ -94,6 +95,14 @@ with sync_playwright() as p:
         nav(pg,"Emission factors"); pg.wait_for_selector("text=Add emission factor"); pg.fill("[aria-label='New code']","UI-COAL"); pg.fill("[aria-label='New type']","coal"); pg.fill("[aria-label='New value']","2.4"); pg.select_option("[aria-label='New verification']","false"); pg.click("button:has-text('Add factor')"); pg.wait_for_selector("[role=alert]"); ok("verified factor without a source is rejected", True)
         pg.select_option("[aria-label='New verification']","true"); pg.click("button:has-text('Add factor')"); pg.wait_for_selector("text=Factor added."); ok("illustrative factor added; shown with Illustrative badge", "UI-COAL" in pg.inner_text("tbody"))
         pg.locator("tr:has-text('UI-COAL')").get_by_role("button", name="Deactivate").click(); pg.wait_for_selector("text=Factor deactivated"); pg.select_option("[aria-label='Filter view']","inactive"); pg.wait_for_selector("td:text-is('UI-COAL')"); ok("factor deactivated and listed as Inactive", "Inactive" in pg.inner_text("tbody"))
+        # ---- Step 1: gas split and bulk factor upload (super admin)
+        nav(pg,"Reports"); nav(pg,"Emission factors"); pg.wait_for_selector("text=Add emission factor"); pg.fill("[aria-label='New code']","UI-GAS"); pg.fill("[aria-label='New type']","ui_gas"); pg.locator("summary:has-text('split by gas')").last.click(); pg.fill("[aria-label='New co2']","2"); pg.fill("[aria-label='New ch4']","0.01"); pg.select_option("[aria-label='New gwp']","AR6")
+        pg.wait_for_selector("text=Works out to 2.279 kgCO2e per unit"); ok("gas split shows the CO2e it works out to", True); pg.click("button:has-text('Add factor')"); pg.wait_for_selector("text=Factor added."); pg.fill("[aria-label='Search factors']","UI-GAS"); pg.wait_for_selector("tbody tr:has-text('UI-GAS')")
+        row=pg.inner_text("tbody tr:has-text('UI-GAS')"); ok("gas split factor saved with derived CO2e value and AR6 label", "2.279" in row and "AR6" in row)
+        H="code,category,activity_type,geography,unit,value,effective_year,source_org,source_publication,is_illustrative\n"
+        pg.set_input_files("[aria-label='Factor file']", files=[{"name":"f.csv","mimeType":"text/csv","buffer":(H+"EXAMPLE-X,scope1_stationary,x,,L,1,2025,,,\nUI-IMP,scope1_stationary,ui_imp,,L,1.5,2025,,,\n").encode()}]); pg.click("button:has-text('Upload factors')"); pg.wait_for_selector("text=Nothing was saved"); ok("factor upload with an example row is refused and nothing saved", "Row 2: This is an example row" in pg.inner_text("main"))
+        pg.set_input_files("[aria-label='Factor file']", files=[{"name":"f2.csv","mimeType":"text/csv","buffer":(H+"UI-IMP,scope1_stationary,ui_imp,,L,1.5,2025,,,\n").encode()}]); pg.click("button:has-text('Check file')"); pg.wait_for_selector("text=Nothing saved yet"); pg.click("button:has-text('Upload factors')"); pg.wait_for_selector("text=Uploaded 1 factor row(s)")
+        pg.fill("[aria-label='Search factors']","UI-IMP"); pg.wait_for_selector("tbody tr:has-text('UI-IMP')"); ok("bulk factor upload: check, then upload; new factor listed as illustrative", "Illustrative" in pg.inner_text("tbody tr:has-text('UI-IMP')"))
         out(pg)
         # ---- other client: tenant isolation in the UI
         login(pg,6); pg.wait_for_url("**/dashboard"); ok("other client sees only its own organisation", "ABC Manufacturing" not in pg.inner_text("[aria-label=Organisation]"))
@@ -105,6 +114,10 @@ with sync_playwright() as p:
         pg2.fill("input[autocomplete=new-password] >> nth=0","short"); pg2.fill("input[autocomplete=new-password] >> nth=1","short"); pg2.click("button:has-text('Activate account')"); pg2.wait_for_selector("[role=alert]"); ok("invitation: weak password rejected", "8 characters" in pg2.inner_text("[role=alert]"))
         pg2.fill("input[autocomplete=new-password] >> nth=0","longenough1"); pg2.fill("input[autocomplete=new-password] >> nth=1","longenough1"); pg2.click("button:has-text('Activate account')"); pg2.wait_for_url("**/dashboard"); ok("invitation accepted: password set, user lands on dashboard", True)
         calls = json.load(urllib.request.urlopen("http://127.0.0.1:54321/__calls")); ok("auth server received recover, password update and logout calls", any("/recover" in c for c in calls) and any(c.startswith("PUT /auth/v1/user") for c in calls) and any("/logout" in c for c in calls))
-    except Exception: traceback.print_exc(); log.append("FAIL (test aborted; see traceback above)")
+    except Exception:
+        traceback.print_exc()
+        try: print("MAIN TEXT:", pg.inner_text("body")[:3000]); pg.screenshot(path="/tmp/uifail.png", full_page=True)
+        except Exception: pass
+        log.append("FAIL (test aborted; see traceback above)")
     b.close()
 print("\n".join(log)); print("JS errors:", errs or "none")

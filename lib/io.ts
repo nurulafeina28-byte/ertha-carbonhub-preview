@@ -14,6 +14,12 @@ export async function parseXlsx(buf: Buffer): Promise<string[][]> {
   ws.eachRow({ includeEmpty: false }, (r) => { const v = (r.values as any[]).slice(1).map((c) => c == null ? '' : c instanceof Date ? c.toISOString().slice(0, 7) : typeof c === 'object' ? String(c.result ?? c.text ?? '') : String(c)); out.push(v); });
   return out;
 }
+// Generic version: rows -> objects keyed by lower-case header, checking the required columns.
+export function toObjectsWith(rows: string[][], required: readonly string[]): Record<string, string>[] {
+  if (rows.length < 2) throw new Error('File has no data rows'); if (rows.length - 1 > MAX_ROWS) throw new Error(`Too many rows (max ${MAX_ROWS})`);
+  const head = rows[0].map((h) => h.trim().toLowerCase()); const missing = required.filter((c) => !head.includes(c)); if (missing.length) throw new Error(`Missing required columns: ${missing.join(', ')}`);
+  return rows.slice(1).map((r) => Object.fromEntries(head.map((h, i) => [h, (r[i] ?? '').trim()])));
+}
 export function toObjects(rows: string[][]): Record<string, string>[] {
   if (rows.length < 2) throw new Error('File has no data rows'); if (rows.length - 1 > MAX_ROWS) throw new Error(`Too many rows (max ${MAX_ROWS})`);
   const head = rows[0].map((h) => h.trim().toLowerCase()); const missing = IMPORT_COLUMNS.filter((c) => !['asset_ref', 'description', 'remarks', 'distance_km', 'department', 'scope', 'calc_method', 'grid_region', 'renewable_qty', 'instrument_type', 'instrument_ref', 'supplier_factor', 'supplier_unit', 'supplier_source', 'assumptions'].includes(c) && !head.includes(c));

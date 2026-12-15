@@ -2,7 +2,7 @@
 // with that user's id inside one transaction, so PostgreSQL RLS is the access control. The service-role key is used ONLY for invitations, after a DB permission check.
 import http from 'node:http'; import crypto from 'node:crypto'; import fs from 'node:fs'; import path from 'node:path'; import { pathToFileURL } from 'node:url'; import pg from 'pg'; import { createClient } from '@supabase/supabase-js';
 import { calculate, type Factor } from './lib/engine/calc.ts'; import { makeVerifier, AuthError, type Identity } from './lib/auth.ts'; import { makeStorage, type Storage } from './lib/storage.ts';
-import { validateEvidence, safeName } from './lib/files.ts'; import { parseCsv, parseXlsx, toObjects, toCsv, toXlsx, templateCsv } from './lib/io.ts'; import { checkRecord } from './lib/quality.ts'; import { extRoute } from './lib/ext.ts'; import { calcFor } from './lib/calcfor.ts'; import { validFactorCategory } from './lib/catalogue.ts';
+import { validateEvidence, safeName } from './lib/files.ts'; import { parseCsv, parseXlsx, toObjects, toObjectsWith, toCsv, toXlsx, templateCsv } from './lib/io.ts'; import { insertVersion, sourceUrl, FACTOR_REQUIRED, factorTemplateCsv, yesNo } from './lib/factors.ts'; import { checkRecord } from './lib/quality.ts'; import { extRoute } from './lib/ext.ts'; import { calcFor } from './lib/calcfor.ts'; import { validFactorCategory } from './lib/catalogue.ts';
 pg.types.setTypeParser(1082, (v: string) => v);
 const PROD = process.env.NODE_ENV === 'production';
 const DB_URL = process.env.DATABASE_URL ?? (PROD ? '' : 'postgres://postgres:dev@127.0.0.1/carbonhub_dev');
@@ -49,7 +49,11 @@ async function recordRows(c: C, org: string, f: Filters = {}, id?: string) {
     from activity_records r left join facilities f on f.id = r.facility_id left join departments d on d.id = r.department_id where r.org_id = $1${idc}${where(f, 'r', params)} order by r.reporting_month desc, r.created_at desc`, params)).rows;
   const nm = await nameMap(c); const docs = (await c.query('select record_id, sha256, removed_at from supporting_documents where org_id=$1', [org])).rows;
   const hashRecs = new Map<string, Set<string>>(); for (const d of docs) { if (!hashRecs.has(d.sha256)) hashRecs.set(d.sha256, new Set()); hashRecs.get(d.sha256)!.add(d.record_id); }
-  const peers = (await c.query(`select id, scope, category, fuel_type, quantity, unit, reporting_month from activity_records where org_id=$1 and status <> 'rejected'`, [org])).rows;
+  const peers = (await c.query(`select id, scope, category, fuel_type, quantity, unit, reporting_month, facility_id from activity_records where org_id=$1 and status <> 'rejected'`, [org])).rows;
+  // Year-on-year comparison: total quantity per facility + scope + category + activity + unit + month.
+  const series = (p: any, month: string) => `${p.facility_id ?? ''}|${p.scope}|${p.category}|${p.fuel_type ?? ''}|${p.unit}|${month}`; const monthTotals = new Map<string, number>();
+  for (const p of peers) { const k = series(p, p.reporting_month); monthTotals.set(k, (monthTotals.get(k) ?? 0) + Number(p.quantity)); }
+  const lastYear = (m: string) => `${Number(m.slice(0, 4)) - 1}${m.slice(4)}`;
   for (const r of rows) {
     r.owner = nm[r.data_owner] ?? r.data_owner; r.reviewer = r.reviewed_by ? nm[r.reviewed_by] ?? r.reviewed_by : null; r.quantity = Number(r.quantity);
     if (r.status === 'approved' && r.approved_trace) r.emissions = { basis: 'approved', ...r.approved_trace };
@@ -58,7 +62,8 @@ async function recordRows(c: C, org: string, f: Filters = {}, id?: string) {
     const reused = new Set<string>(); for (const d of mine) for (const o of hashRecs.get(d.sha256) ?? []) if (o !== r.id) reused.add(o);
     const same = peers.filter((p) => p.id !== r.id && p.scope === r.scope && p.category === r.category && p.fuel_type === r.fuel_type && p.unit === r.unit); const dupes = r.scope === 3 ? same.filter((p) => p.reporting_month === r.reporting_month && Number(p.quantity) === r.quantity).length : 0;
     r.quality = checkRecord({ ...r, submitted_at: r.submitted_at?.toISOString?.() ?? r.submitted_at, illustrative: r.emissions?.illustrative }, mine.map((d) => ({ sha256: d.sha256, removed_at: d.removed_at?.toISOString?.() ?? d.removed_at })), reused.size,
-      same.map((p) => Number(p.quantity)), { dupes, marketFallback: !!r.emissions?.market?.notes?.some((n: string) => /grid-average factor was used/.test(n)) });
+      same.map((p) => Number(p.quantity)), { dupes, marketFallback: !!r.emissions?.market?.notes?.some((n: string) => /grid-average factor was used/.test(n)), calcError: r.calcError ?? null, factorYear: r.emissions?.factorYear, recordYear: r.emissions?.recordYear,
+        yoy: r.status === 'rejected' ? null : (() => { const prev = monthTotals.get(series(r, lastYear(r.reporting_month))); return prev ? { previous: prev, current: monthTotals.get(series(r, r.reporting_month)) ?? r.quantity, unit: r.unit } : null; })() });
     delete r.approved_trace;
   }
   return rows;
@@ -133,14 +138,36 @@ async function route(req: http.IncomingMessage, url: URL, id: Identity, token: s
         await c.query('insert into memberships(user_id, org_id, role) values ($1,$2,$3)', [uid, b.org_id, b.role]); return { code: 201, body: { user_id: uid, invited: !ex } }; }
       if (m === 'PATCH') { if (!ROLES.includes(b.role)) throw new HttpErr(400, 'Invalid role'); const r = await c.query('update memberships set role=$3 where org_id=$1 and user_id=$2', [b.org_id, b.user_id, b.role]); if (!r.rowCount) throw new HttpErr(403, 'Not permitted or not found'); return { body: { ok: true } }; }
       const r = await c.query('delete from memberships where org_id=$1 and user_id=$2', [b.org_id, b.user_id]); if (!r.rowCount) throw new HttpErr(403, 'Not permitted or not found'); return { body: { ok: true } }; }
-    if (m === 'GET' && p === '/api/factors') return { body: (await c.query(`select f.id, f.active, f.code, f.category, f.activity_type, f.geography, f.unit, f.gas_coverage, f.source_org, f.source_publication, f.is_illustrative, v.version, v.value, v.effective_year, v.publication_year, v.methodology,
+    if (m === 'GET' && p === '/api/factors') return { body: (await c.query(`select f.id, f.active, f.code, f.category, f.activity_type, f.geography, f.unit, f.gas_coverage, f.source_org, f.source_publication, f.source_url, f.is_illustrative, v.version, v.value, v.effective_year, v.publication_year, v.methodology, v.co2, v.ch4, v.n2o, v.gwp_version,
       (select count(*)::int from emission_factor_versions z where z.factor_id = f.id) versions from emission_factors f left join lateral (select * from emission_factor_versions z where z.factor_id = f.id order by effective_year desc, version desc limit 1) v on true order by f.category, f.activity_type`)).rows };
     if (m === 'POST' && p === '/api/factors') { const b = await json(); const ill = b.is_illustrative !== false; if (!validFactorCategory(String(b.category))) throw new HttpErr(400, 'Invalid factor category (scope1_stationary|mobile|fugitive, scope2_electricity|steam|heating|cooling|residual_mix, scope3_cat1 to scope3_cat15)');
-      const f = (await c.query('insert into emission_factors(code, category, activity_type, geography, unit, gas_coverage, source_org, source_publication, is_illustrative) values ($1,$2,$3,$4,$5,$6,$7,$8,$9) returning id', [b.code, b.category, b.activity_type, b.geography || null, b.unit, b.gas_coverage || 'CO2e', b.source_org, b.source_publication, ill])).rows[0];
-      await c.query('insert into emission_factor_versions(factor_id, version, value, effective_year, publication_year, methodology) values ($1,1,$2,$3,$4,$5)', [f.id, Number(b.value), Number(b.effective_year), b.publication_year || null, b.methodology || null]); return { code: 201, body: { id: f.id } }; }
+      let url2: string | null; try { url2 = sourceUrl(b.source_url); } catch (e: any) { throw new HttpErr(400, e.message); }
+      const f = (await c.query('insert into emission_factors(code, category, activity_type, geography, unit, gas_coverage, source_org, source_publication, is_illustrative, source_url) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) returning id', [b.code, b.category, b.activity_type, b.geography || null, b.unit, b.gas_coverage || 'CO2e', b.source_org, b.source_publication, ill, url2])).rows[0];
+      try { await insertVersion(c, f.id, b, 1); } catch (e: any) { if (e.code) throw e; throw new HttpErr(400, e.message); } return { code: 201, body: { id: f.id } }; }
     if ((x = p.match(/^\/api\/factors\/([0-9a-f-]{36})\/versions$/)) && m === 'POST') { const b = await json();
-      const r = await c.query('insert into emission_factor_versions(factor_id, version, value, effective_year, publication_year, methodology) select $1, coalesce(max(version),0)+1, $2, $3, $4, $5 from emission_factor_versions where factor_id=$1 returning version', [x[1], Number(b.value), Number(b.effective_year), b.publication_year || null, b.methodology || null]); return { code: 201, body: { version: r.rows[0].version } }; }
-    if ((x = p.match(/^\/api\/factors\/([0-9a-f-]{36})\/versions$/)) && m === 'GET') return { body: (await c.query('select version, value, effective_year, publication_year, methodology, created_at from emission_factor_versions where factor_id=$1 order by version', [x[1]])).rows };
+      try { return { code: 201, body: { version: await insertVersion(c, x[1], b) } }; } catch (e: any) { if (e.code) throw e; throw new HttpErr(400, e.message); } }
+    if ((x = p.match(/^\/api\/factors\/([0-9a-f-]{36})\/versions$/)) && m === 'GET') return { body: (await c.query('select version, value, effective_year, publication_year, methodology, co2, ch4, n2o, gwp_version, created_at from emission_factor_versions where factor_id=$1 order by version', [x[1]])).rows };
+    if (m === 'GET' && p === '/api/factors/import/template') return { raw: { type: 'text/csv', name: 'emission_factor_import_template.csv', data: Buffer.from(factorTemplateCsv()) } };
+    // Bulk factor upload (super admin; RLS on emission_factors enforces it). Existing code = new version of that factor; new code = new factor.
+    // All-or-nothing, with a dry run. Factors are never invented: every value comes from the uploaded file, and verified rows must name their source.
+    if (m === 'POST' && p === '/api/factors/import') { const dry = url.searchParams.get('dry_run') === '1', name = url.searchParams.get('name') ?? '';
+      if (!(await c.query('select exists(select 1 from platform_roles where user_id = auth.uid()) s')).rows[0].s) throw new HttpErr(403, 'Only a super admin can upload emission factors');
+      const data = await readBody(req); let rows: Record<string, string>[]; try { rows = toObjectsWith(/\.xlsx$/i.test(name) ? await parseXlsx(data) : /\.csv$/i.test(name) ? parseCsv(data.toString('utf8')) : (() => { throw new Error('Use a .csv or .xlsx file'); })(), FACTOR_REQUIRED); } catch (e: any) { throw new HttpErr(400, e.message); }
+      const errors: { row: number; message: string }[] = []; const results: { row: number; code: string; action: string; version: number }[] = []; const seen = new Set<string>();
+      for (let i = 0; i < rows.length; i++) { const r = rows[i], n = i + 2; await c.query('savepoint s');
+        try { const code = r.code; if (!code) throw new Error('code is required'); if (/^EXAMPLE-/i.test(code)) throw new Error('This is an example row from the template. Delete it.'); const key = `${code.toLowerCase()}|${r.effective_year}`; if (seen.has(key)) throw new Error(`Code ${code} appears twice in this file for year ${r.effective_year}`); seen.add(key);
+          if (!validFactorCategory(r.category)) throw new Error(`Invalid category "${r.category}"`);
+          const ex = (await c.query('select id, category, activity_type, unit, geography from emission_factors where lower(code) = lower($1)', [code])).rows[0];
+          if (ex) { const diff = (['category', 'activity_type', 'unit'] as const).filter((k) => String(ex[k]) !== r[k]).concat((ex.geography ?? '') !== (r.geography ?? '') ? ['geography'] : []);
+            if (diff.length) throw new Error(`Code ${code} already exists with a different ${diff.join(', ')}. Use a new code for a different factor.`);
+            results.push({ row: n, code, action: 'new version', version: await insertVersion(c, ex.id, r) }); }
+          else { const ill = yesNo(r.is_illustrative, true);
+            const f = (await c.query('insert into emission_factors(code, category, activity_type, geography, unit, gas_coverage, source_org, source_publication, is_illustrative, source_url) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) returning id', [code, r.category, r.activity_type, r.geography || null, r.unit, 'CO2e', r.source_org || null, r.source_publication || null, ill, sourceUrl(r.source_url)])).rows[0];
+            results.push({ row: n, code, action: 'new factor', version: await insertVersion(c, f.id, r, 1) }); }
+          await c.query('release savepoint s');
+        } catch (e: any) { await c.query('rollback to savepoint s'); errors.push({ row: n, message: e.constraint === 'verified_needs_source' ? 'A verified factor (is_illustrative = no) needs source_org and source_publication' : e.message }); } }
+      const report = { total: rows.length, valid: rows.length - errors.length, errors, results, committed: false, note: 'All-or-nothing: nothing is saved if any row has an error. Factors without is_illustrative = no are saved as illustrative.' };
+      if (dry || errors.length) throw new RollbackWith({ ...report, dry_run: dry }); return { code: 201, body: { ...report, committed: true } }; }
     if (m === 'GET' && p === '/api/import/template') return { raw: { type: 'text/csv', name: 'scope1_import_template.csv', data: Buffer.from(templateCsv()) } };
     if (m === 'POST' && p === '/api/import') { const org = url.searchParams.get('org')!, period = url.searchParams.get('period')!, dry = url.searchParams.get('dry_run') === '1'; const name = url.searchParams.get('name') ?? '';
       const data = await readBody(req); let rows: Record<string, string>[]; try { rows = toObjects(/\.xlsx$/i.test(name) ? await parseXlsx(data) : /\.csv$/i.test(name) ? parseCsv(data.toString('utf8')) : (() => { throw new Error('Use a .csv or .xlsx file'); })()); } catch (e: any) { throw new HttpErr(400, e.message); }

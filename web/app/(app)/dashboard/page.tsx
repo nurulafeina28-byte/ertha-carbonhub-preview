@@ -1,6 +1,6 @@
 'use client';
 import Link from 'next/link'; import { useState } from 'react'; import { api, qs, t3 } from '@/lib/api'; import { useApp } from '@/components/Auth'; import { BarBox } from '@/components/Charts'; import { Filters } from '@/components/Filters'; import { Card, ErrorBox, Grid, Spinner, Stat, Table, Td, useAsync } from '@/components/ui';
-const SER = [{ key: 'scope1', name: 'Scope 1', color: '#1f4d3a' }, { key: 'scope2_location', name: 'Scope 2 (location)', color: '#6b9080' }, { key: 'scope3', name: 'Scope 3', color: '#b7791f' }];
+const SER = [{ key: 'scope1', name: 'Scope 1', color: '#1660af' }, { key: 'scope2_location', name: 'Scope 2 (location)', color: '#3aa6b9' }, { key: 'scope3', name: 'Scope 3', color: '#e3a52b' }];
 export default function Dashboard() { const { org } = useApp(); const [f, setF] = useState<Record<string, string>>({}); const q = useAsync(() => api('GET', `/api/inventory?org=${org}&${qs(f)}`), [org, JSON.stringify(f)]); const d = q.data;
   const comp = d && [1, 2, 3].reduce((a, s) => ({ t: a.t + d.completeness[s].total - d.completeness[s].rejected, ap: a.ap + d.completeness[s].approved, pend: a.pend + d.completeness[s].pending }), { t: 0, ap: 0, pend: 0 });
   return <><h1 className="mb-1 text-xl font-semibold">GHG inventory dashboard</h1><p className="mb-3 text-xs text-sage">Official figures are approved records only. Scope 2 is shown by both methods and the two are never added together.</p><Filters org={org} onApply={setF} />{q.error && <ErrorBox>{q.error}</ErrorBox>}

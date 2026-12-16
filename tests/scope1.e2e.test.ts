@@ -574,3 +574,15 @@ test('Targets: set a target, see progress from approved data only, track initiat
   assert.equal(find('SEDG', 'E1.4').status, 'complete'); assert.equal(find('SEDG', 'E1.4').values[0].value, 2); assert.equal(find('SEDG', 'E1.3').status, 'missing');
   assert.ok(find('IFRS', 'S2 Targets').values.some((v: any) => v.label.startsWith(T.name)));
 });
+
+// ---------------- Step 5: enterprise overview and insights ----------------
+test('Overview and insights: read-only summary for the client, prompts not conclusions, other clients refused', async () => {
+  assert.equal((await call(OTHER, 'GET', `/api/at-a-glance?org=${ORG}`)).status, 403); assert.equal((await call(OTHER, 'GET', `/api/insights?org=${ORG}`)).status, 403);
+  const ovr = await call(MGMT, "GET", `/api/at-a-glance?org=${ORG}&period=${PERIOD}`); assert.equal(ovr.status, 200, JSON.stringify(ovr.data)); const o = ovr.data; assert.equal(o.period.id, PERIOD); assert.ok(o.workload.approved >= 0 && typeof o.workload.draft === 'number');
+  const counts = (await admin.query(`select count(*) filter (where status='draft')::int d, count(*) filter (where status in ('submitted','under_review'))::int s from activity_records where org_id=$1 and period_id=$2`, [ORG, PERIOD])).rows[0];
+  assert.equal(o.workload.draft, counts.d); assert.equal(o.workload.submitted, counts.s); assert.ok(o.targets.length >= 1, 'active target from step 4 shows'); assert.ok(o.frameworks.includes('GRI'));
+  const i = (await call(MGMT, 'GET', `/api/insights?org=${ORG}&period=${PERIOD}`)).data; assert.match(i.method, /not conclusions/); assert.ok(Array.isArray(i.insights));
+  for (const x of i.insights) { assert.ok(['warning', 'info'].includes(x.severity)); assert.ok(x.title && x.detail); }
+  if (counts.d) assert.ok(i.insights.some((x: any) => x.kind === 'drafts'));
+  const before = (await admin.query('select count(*)::int n from audit_logs')).rows[0].n; await call(MGMT, 'GET', `/api/insights?org=${ORG}`); assert.equal((await admin.query('select count(*)::int n from audit_logs')).rows[0].n, before, 'insights change no data');
+});

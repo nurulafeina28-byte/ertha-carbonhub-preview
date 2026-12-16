@@ -12,7 +12,7 @@ async function s3overview(c: any, org: string) { const st = (await c.query('sele
   return SCOPE3.map((cat) => { const s2 = st.find((r: any) => r.category === cat.id); return { ...cat, status: s2?.status ?? 'not_assessed', reason: s2?.reason ?? null, records: cnt.find((r: any) => r.category === cat.id)?.n ?? 0, approved_records: cnt.find((r: any) => r.category === cat.id)?.approved ?? 0, approved_tCO2e: Number(t.find((r: any) => r.category === cat.id)?.kg ?? 0) / 1000 }; }); }
 // Gaps in monthly data: for each Scope 1 and 2 series (facility + category + activity) that has data in a reporting period, list the months
 // of that period (up to the current month) with no record. Scope 3 is excluded because it is often reported annually.
-async function missingMonths(c: any, org: string, live: any[]) {
+export async function missingMonths(c: any, org: string, live: any[]) {
   const periods = (await c.query('select id, label, start_date, end_date from reporting_periods where org_id=$1', [org])).rows; const now = new Date().toISOString().slice(0, 7); const out: any[] = []; const groups = new Map<string, any[]>();
   for (const r of live) if ([1, 2].includes(Number(r.scope))) { const k = `${r.period_id}|${r.facility_id ?? ''}|${r.scope}|${r.category}|${r.fuel_type ?? ''}`; if (!groups.has(k)) groups.set(k, []); groups.get(k)!.push(r); }
   for (const rs of groups.values()) { const r0 = rs[0], pe = periods.find((x: any) => x.id === r0.period_id); if (!pe) continue; const have = new Set(rs.map((r: any) => String(r.reporting_month).slice(0, 7))); const miss: string[] = [];

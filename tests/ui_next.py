@@ -20,7 +20,7 @@ with sync_playwright() as p:
     try:
         pg = newpage(b)
         pg.goto(base+"/dashboard"); pg.wait_for_url("**/login"); ok("signed-out user is redirected to /login", True); ok("no dev user switcher / DEV MODE", "DEV MODE" not in pg.content() and pg.query_selector("select") is None)
-        login(pg,4,"wrong"); pg.wait_for_selector("[role=alert]"); ok("wrong password shows an error", "Invalid login" in pg.inner_text("[role=alert]"))
+        login(pg,4,"wrong"); pg.wait_for_selector("[role=alert]:has-text('Invalid login')"); ok("wrong password shows an error", True)
         pg.click("text=Forgot password?"); pg.wait_for_url("**/forgot"); pg.fill("input[type=email]","bad"); pg.click("button:has-text('Send reset link')"); pg.wait_for_selector("[role=alert]"); ok("forgot password validates email", "valid email" in pg.inner_text("[role=alert]"))
         pg.fill("input[type=email]","demo4@example.invalid"); pg.click("button:has-text('Send reset link')"); pg.wait_for_selector("[role=status]"); ok("forgot password sends reset request", "reset link" in pg.inner_text("[role=status]"))
         login(pg,4); pg.wait_for_url("**/dashboard"); pg.wait_for_selector("text=GHG inventory dashboard")
@@ -107,6 +107,10 @@ with sync_playwright() as p:
         for _ in range(2):
             nav(pg,"Pending approvals"); pg.wait_for_selector("h1:has-text('Pending approvals')"); settle(pg); pg.wait_for_selector("tbody tr"); pg.click("tbody tr >> nth=0"); pg.wait_for_url(re.compile(r".*/records/[0-9a-f-]{36}$")); pg.click("button:has-text('Start review')"); pg.wait_for_selector("button:has-text('Approve')"); pg.click("button:has-text('Approve')"); pg.wait_for_selector("h2:has-text('approved')")
         nav(pg,"Dashboard"); pg.wait_for_selector("text=GHG inventory dashboard"); pg.wait_for_selector(".recharts-wrapper >> nth=2"); main=pg.inner_text("main")
+        # ---- Step 5: overview and insights on the dashboard (read-only)
+        pg.wait_for_selector("section[aria-label=Overview] >> text=At a glance"); pg.wait_for_selector("section[aria-label=Overview] >> text=/Nothing unusual found|not conclusions/"); ov=pg.locator("section[aria-label=Overview]").inner_text()
+        ok("dashboard overview shows energy, review workload, targets and insights", "Energy used (approved)" in ov and "Waiting for review" in ov and "Targets" in ov and "Insights" in ov)
+        ok("insights explain they are prompts, not conclusions", "not conclusions" in ov or "Nothing unusual found" in ov)
         ok("inventory dashboard: totals by scope, both Scope 2 methods", "9.500 tCO2e" in main and "8.100 tCO2e" in main and "5.000 / 3.600" in main and "1.800 tCO2e" in main and "never added together" in main)
         nav(pg,"Scope 2 emissions"); pg.wait_for_selector("text=Scope 2 records"); m2=pg.inner_text("main"); ok("Scope 2 page shows location- and market-based totals and the instrument", "5.000 tCO2e" in m2 and "3.600 tCO2e" in m2 and "REC REC-UI-1" in m2)
         nav(pg,"Scope 3 emissions"); pg.wait_for_selector("text=Category relevance and coverage"); m3=pg.inner_text("main"); ok("Scope 3 page: 15 categories, statuses, approved totals", pg.locator("tbody tr").count()>=15 and "Excluded" in m3 and "1.800" in m3 and "Cat 6" in m3 or "Business travel" in m3)

@@ -1,6 +1,6 @@
 'use client';
 import Link from 'next/link'; import { usePathname } from 'next/navigation'; import { useApp } from './Auth'; import { cx } from './ui';
-const W = ['/dashboard', '/scope1', '/scope2', '/scope3', '/esg', '/frameworks', '/records', '/quality', '/factors', '/reports', '/settings', '/users'];
+const W = ['/dashboard', '/scope1', '/scope2', '/scope3', '/esg', '/frameworks', '/targets', '/records', '/quality', '/factors', '/reports', '/settings', '/users'];
 // Simple 20px line icons (decorative and hidden from assistive tech, so each link's name stays exactly its label).
 const P: Record<string, string> = {
   '/overview': 'M3 10.5 10 4l7 6.5M5 9v7h4v-4h2v4h4V9',
@@ -12,6 +12,7 @@ const P: Record<string, string> = {
   '/scope3': 'M2 6h10v8H2zM12 9h3.5L18 11.5V14h-6M6.5 16a1.5 1.5 0 1 1-3 0 1.5 1.5 0 0 1 3 0ZM15.5 16a1.5 1.5 0 1 1-3 0 1.5 1.5 0 0 1 3 0Z',
   '/esg': 'M10 17c-4 0-6-3-6-6 0-4 4-7 11-8-1 7-4 11-8 11M6 14c2-3 4-5 7-7',
   '/frameworks': 'M4 3h12v14H4zM7 7h6M7 10h6M7 13h3',
+  '/targets': 'M10 17a7 7 0 1 0 0-14 7 7 0 0 0 0 14ZM10 13.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7ZM10 10.5a.5.5 0 1 0 0-1 .5.5 0 0 0 0 1Z',
   '/records': 'M5 3h7l3 3v11H5zM12 3v3h3M7.5 10h5M7.5 13h5',
   '/records/new': 'M10 4v12M4 10h12',
   '/quality': 'M10 2.5 16 5v4.5c0 3.8-2.6 6.6-6 8-3.4-1.4-6-4.2-6-8V5l6-2.5ZM7.3 10l2 2 3.6-3.8',
@@ -34,7 +35,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
     <div className="w-full shrink-0 border-b border-line bg-white md:w-64 md:border-b-0 md:border-r"><nav aria-label="Main" className="flex flex-col px-3 py-5 md:sticky md:top-0 md:h-screen md:overflow-y-auto">
       <div className="mb-7 px-3"><Logo /></div>
       {isConsultant && <Group t="Ertha workspace">{L('/overview', 'Overview')}{L('/clients', 'Client organisations')}{L('/approvals', 'Pending approvals')}</Group>}
-      <Group t={isConsultant ? 'Client workspace' : 'Workspace'}>{L('/dashboard', 'Dashboard')}{L('/scope1', 'Scope 1 emissions')}{L('/scope2', 'Scope 2 emissions')}{L('/scope3', 'Scope 3 emissions')}{L('/esg', 'ESG data')}{L('/frameworks', 'Frameworks')}{L('/records', 'Activity register')}{L('/records/new', 'New record', edit)}{L('/quality', 'Data quality')}{L('/factors', 'Emission factors')}{L('/reports', 'Reports')}{L('/settings', 'Organisation')}{L('/users', 'Users', mgr)}</Group>
+      <Group t={isConsultant ? 'Client workspace' : 'Workspace'}>{L('/dashboard', 'Dashboard')}{L('/scope1', 'Scope 1 emissions')}{L('/scope2', 'Scope 2 emissions')}{L('/scope3', 'Scope 3 emissions')}{L('/esg', 'ESG data')}{L('/frameworks', 'Frameworks')}{L('/targets', 'Targets')}{L('/records', 'Activity register')}{L('/records/new', 'New record', edit)}{L('/quality', 'Data quality')}{L('/factors', 'Emission factors')}{L('/reports', 'Reports')}{L('/settings', 'Organisation')}{L('/users', 'Users', mgr)}</Group>
       <div className="mt-auto rounded-xl border border-line bg-mist/70 p-3"><div className="flex items-center gap-2.5"><span aria-hidden="true" className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-navy text-xs font-semibold text-white">{initials}</span><div className="min-w-0 truncate text-xs font-medium text-charcoal" title={who}>{who}</div></div>
         <button onClick={signOut} className="mt-2.5 w-full rounded-lg border border-line bg-white px-2 py-1.5 text-xs font-semibold text-charcoal transition hover:border-forest/40 hover:text-forest">Sign out</button></div></nav></div>
     <div className="flex min-w-0 flex-1 flex-col">

@@ -343,3 +343,32 @@ P -d ch -c "update reporting_periods set status='open' where id='$PA'" >/dev/nul
 cnt "Step3 answers are in the audit log" "$(U 2)" "audit_logs where table_name='disclosure_responses' and org_id='$A'" 1
 dapi "Step3 Data API cannot read answers directly" fail "$(U 2)" "do \$\$ begin if (select count(*) from disclosure_responses) = 0 then raise exception 'blocked'; end if; end \$\$;"
 dapi "Step3 Data API cannot choose frameworks directly" fail "$(U 2)" "insert into org_frameworks(org_id,framework) values ('$A','SEDG')"
+# ---------------- Step 4: targets and initiatives (migration 0012) ----------------
+FAC2B=fbfbfbfb-0000-0000-0000-000000000001; P -d ch -c "insert into facilities(id,org_id,name) values ('$FAC2B','$B','B plant')" >/dev/null
+TG=7a7a7a7a-0000-0000-0000-000000000001; TD=7a7a7a7a-0000-0000-0000-000000000002; IN=7b7b7b7b-0000-0000-0000-000000000001
+t "Step4 consultant sets an active target" ok "$(U 2)" "insert into targets(id,org_id,name,scopes,base_period_id,target_year,reduction_pct) values ('$TG','$A','Cut Scope 1+2','1+2','$PA',2030,40)"
+t "Step4 client admin sets a draft target" ok "$(U 3)" "insert into targets(id,org_id,name,scopes,base_period_id,target_year,reduction_pct,status) values ('$TD','$A','Draft','1','$PA',2028,10,'draft')"
+t "Step4 data owner cannot set targets" fail "$(U 4)" "insert into targets(org_id,name,scopes,base_period_id,target_year,reduction_pct) values ('$A','x','1','$PA',2030,10)"
+t "Step4 org B cannot set targets for org A" fail "$(U 6)" "insert into targets(org_id,name,scopes,base_period_id,target_year,reduction_pct) values ('$A','x','1','$PA',2030,10)"
+t "Step4 base period must belong to the same client" fail "$(U 2)" "insert into targets(org_id,name,scopes,base_period_id,target_year,reduction_pct) values ('$A','x','1','b1b1b1b1-0000-0000-0000-000000000000',2030,10)"
+t "Step4 target year must be after the base year" fail "$(U 2)" "insert into targets(org_id,name,scopes,base_period_id,target_year,reduction_pct) values ('$A','x','1','$PA',2025,10)"
+t "Step4 reduction must be between 0 and 100 percent" fail "$(U 2)" "insert into targets(org_id,name,scopes,base_period_id,target_year,reduction_pct) values ('$A','x','1','$PA',2030,120)"
+t "Step4 an active target's promise cannot be changed" fail "$(U 2)" "update targets set reduction_pct=20 where id='$TG'"
+t "Step4 a draft target can still be changed" ok "$(U 2)" "update targets set reduction_pct=15 where id='$TD'"
+t "Step4 an active target can be renamed" ok "$(U 2)" "update targets set name='Cut Scope 1 and 2 by 2030' where id='$TG'"
+t "Step4 targets cannot be deleted" fail "$(U 2)" "delete from targets where id='$TD'"
+t "Step4 retire a target" ok "$(U 2)" "update targets set status='retired' where id='$TD'"
+t "Step4 a retired target cannot come back" fail "$(U 2)" "update targets set status='active' where id='$TD'"
+cnt "Step4 org B cannot see org A targets" "$(U 6)" "targets" 0
+cnt "Step4 management sees its own targets" "$(U 5)" "targets where org_id='$A'" 2
+t "Step4 consultant adds an initiative" ok "$(U 2)" "insert into initiatives(id,org_id,target_id,facility_id,name,category,scope,status,expected_reduction_t) values ('$IN','$A','$TG','$F','LED retrofit','energy_efficiency',2,'in_progress',12)"
+t "Step4 initiative cannot use another client's facility" fail "$(U 2)" "insert into initiatives(org_id,name,category,facility_id) values ('$A','x','other','$FAC2B')"
+t "Step4 actual reduction needs a completed initiative" fail "$(U 2)" "update initiatives set actual_reduction_t=10, actual_basis='meter' where id='$IN'"
+t "Step4 completed initiative needs an end date" fail "$(U 2)" "update initiatives set status='completed' where id='$IN'"
+t "Step4 actual reduction needs an explanation" fail "$(U 2)" "update initiatives set status='completed', end_date='2025-06-30', actual_reduction_t=10 where id='$IN'"
+t "Step4 record a measured reduction" ok "$(U 2)" "update initiatives set status='completed', end_date='2025-06-30', actual_reduction_t=10, actual_basis='TNB bills before and after' where id='$IN'"
+t "Step4 data owner cannot change initiatives" fail "$(U 4)" "update initiatives set name='x' where id='$IN'"
+t "Step4 initiatives cannot be deleted" fail "$(U 2)" "delete from initiatives where id='$IN'"
+cnt "Step4 org B cannot see org A initiatives" "$(U 6)" "initiatives" 0
+cnt "Step4 targets and initiatives are in the audit log" "$(U 2)" "audit_logs where table_name in ('targets','initiatives') and org_id='$A'" 7
+dapi "Step4 Data API cannot add targets directly" fail "$(U 2)" "insert into targets(org_id,name,scopes,base_period_id,target_year,reduction_pct) values ('$A','x','1','$PA',2030,10)"

@@ -551,3 +551,26 @@ test('Frameworks: choose frameworks, see completeness from approved data, write 
   const xl = await fetch(base + `/api/frameworks/report?org=${ORG}&period=${PERIOD}&framework=GRI&format=xlsx`, { headers: { authorization: 'Bearer ' + await tokenFor(MGMT) } }); assert.equal(xl.status, 200);
   assert.equal((await call(OTHER, 'GET', `/api/frameworks/report?org=${ORG}&period=${PERIOD}&framework=GRI&format=csv`)).status, 403);
 });
+
+// ---------------- Step 4: targets and initiatives ----------------
+test('Targets: set a target, see progress from approved data only, track initiatives, and feed the frameworks', async () => {
+  const T = { name: 'Cut Scope 1 and 2 by 40%', scopes: '1+2', base_period_id: PERIOD, target_year: 2030, reduction_pct: 40 };
+  assert.equal((await call(OWNER, 'POST', `/api/targets?org=${ORG}`, T)).status, 403, 'data owners cannot set targets');
+  assert.equal((await call(OTHER, 'GET', `/api/targets?org=${ORG}`)).status, 403);
+  assert.equal((await call(CONS, 'POST', `/api/targets?org=${ORG}`, { ...T, target_year: 2024 })).status, 400);
+  const c = await call(CONS, 'POST', `/api/targets?org=${ORG}`, T); assert.equal(c.status, 201);
+  assert.equal((await call(CONS, 'PUT', `/api/targets/${c.data.id}?org=${ORG}`, { reduction_pct: 10 })).status, 400, 'an active target cannot be quietly weakened');
+  const g = (await call(MGMT, 'GET', `/api/targets?org=${ORG}`)).data; const t = g.targets.find((x: any) => x.id === c.data.id); const inv = (await call(MGMT, 'GET', `/api/inventory?org=${ORG}&period=${PERIOD}`)).data;
+  if (inv.approved.scope1 > 0 && inv.approved.scope2_location > 0) { assert.equal(t.progress.state, 'ok'); assert.ok(Math.abs(t.progress.baseValue - (inv.approved.scope1 + inv.approved.scope2_location)) < 1e-5, 'base = approved Scope 1 + 2'); assert.ok(Math.abs(t.progress.targetValue - t.progress.baseValue * 0.6) < 1e-5); }
+  else assert.equal(t.progress.state, 'no_base'); assert.match(g.note, /approved emissions only/);
+  assert.equal((await call(OWNER, 'POST', `/api/initiatives?org=${ORG}`, { name: 'x', category: 'other' })).status, 403);
+  const i = await call(ADM, 'POST', `/api/initiatives?org=${ORG}`, { target_id: c.data.id, facility_id: PLANT1, name: 'LED retrofit', category: 'energy_efficiency', scope: 2, owner: 'Facilities manager', status: 'planned', capex: 15000, expected_reduction_t: 3.5 }); assert.equal(i.status, 201);
+  assert.equal((await call(CONS, 'PUT', `/api/initiatives/${i.data.id}?org=${ORG}`, { status: 'completed', end_date: '2025-06-30', actual_reduction_t: 2 })).status, 400, 'a measured reduction must say how it was measured');
+  assert.equal((await call(CONS, 'PUT', `/api/initiatives/${i.data.id}?org=${ORG}`, { status: 'completed', end_date: '2025-06-30', actual_reduction_t: 2, actual_basis: 'TNB bills before and after (test)' })).status, 200);
+  const list = (await call(MGMT, 'GET', `/api/initiatives?org=${ORG}`)).data; assert.equal(list.find((x: any) => x.id === i.data.id).target_name, T.name);
+  assert.equal((await call(MGMT, 'GET', `/api/targets?org=${ORG}`)).data.targets.find((x: any) => x.id === c.data.id).progress.initiatives?.expected_reduction_t, 3.5);
+  await call(CONS, 'PUT', `/api/frameworks?org=${ORG}`, { framework: 'SEDG' }); await call(CONS, 'PUT', `/api/frameworks?org=${ORG}`, { framework: 'IFRS' });
+  const fw = (await call(MGMT, 'GET', `/api/frameworks/disclosures?org=${ORG}&period=${PERIOD}`)).data; const find = (f: string, code: string) => fw.frameworks.find((x: any) => x.framework === f).disclosures.find((d: any) => d.code === code);
+  assert.equal(find('SEDG', 'E1.4').status, 'complete'); assert.equal(find('SEDG', 'E1.4').values[0].value, 2); assert.equal(find('SEDG', 'E1.3').status, 'missing');
+  assert.ok(find('IFRS', 'S2 Targets').values.some((v: any) => v.label.startsWith(T.name)));
+});

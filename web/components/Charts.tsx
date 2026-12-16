@@ -1,6 +1,14 @@
 'use client';
-import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis, Legend } from 'recharts'; import { Card, Empty } from './ui';
+import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis, Legend, Line, LineChart } from 'recharts'; import { Card, Empty } from './ui';
 export function BarBox({ title, data, series, stacked, empty }: { title: string; data: Record<string, number> | any[]; series?: { key: string; name: string; color: string }[]; stacked?: boolean; empty?: string }) {
   const rows = Array.isArray(data) ? data : Object.entries(data).sort().map(([name, value]) => ({ name, value: +(+value).toFixed(3) })); const ser = series ?? [{ key: 'value', name: 'tCO2e', color: '#1660af' }];
   return <Card title={title}>{rows.length ? <div style={{ width: '100%', height: 240 }}><ResponsiveContainer width="100%" height="100%"><BarChart data={rows} margin={{ left: 0, right: 8, top: 4 }}><CartesianGrid vertical={false} stroke="#e2e7f0" /><XAxis dataKey="name" tick={{ fontSize: 11, fill: '#66708a' }} tickLine={false} axisLine={{ stroke: '#e2e7f0' }} interval={0} /><YAxis tick={{ fontSize: 11, fill: '#66708a' }} tickLine={false} axisLine={false} width={48} /><Tooltip cursor={{ fill: 'rgba(22,96,175,0.06)' }} contentStyle={{ borderRadius: 10, border: '1px solid #e2e7f0', boxShadow: '0 4px 16px rgba(16,32,64,0.08)', fontSize: 12 }} />{ser.length > 1 && <Legend iconType="circle" iconSize={8} wrapperStyle={{ fontSize: 12, paddingTop: 8 }} />}{ser.map((x) => <Bar key={x.key} dataKey={x.key} name={x.name} fill={x.color} stackId={stacked ? 'a' : undefined} maxBarSize={44} radius={stacked ? 0 : [4, 4, 0, 0]} />)}</BarChart></ResponsiveContainer></div> : <Empty>{empty ?? 'No approved records yet.'}</Empty>}</Card>;
+}
+
+// Line chart for targets: each series can be dashed (e.g. a path) or dotted (e.g. a forecast), so calculated lines never look like measured data.
+export function LineBox({ title, data, series, xKey = 'name', empty }: { title: string; data: any[]; series: { key: string; name: string; color: string; dash?: string }[]; xKey?: string; empty?: string }) {
+  return <Card title={title}>{data.length ? <div style={{ width: '100%', height: 260 }}><ResponsiveContainer width="100%" height="100%"><LineChart data={data} margin={{ left: 0, right: 12, top: 4 }}><CartesianGrid vertical={false} stroke="#e2e7f0" />
+    <XAxis dataKey={xKey} tick={{ fontSize: 11, fill: '#66708a' }} tickLine={false} axisLine={{ stroke: '#e2e7f0' }} /><YAxis tick={{ fontSize: 11, fill: '#66708a' }} tickLine={false} axisLine={false} width={56} />
+    <Tooltip contentStyle={{ borderRadius: 10, border: '1px solid #e2e7f0', fontSize: 12 }} /><Legend wrapperStyle={{ fontSize: 12 }} />
+    {series.map((x) => <Line key={x.key} type="linear" dataKey={x.key} name={x.name} stroke={x.color} strokeWidth={2} strokeDasharray={x.dash} dot={{ r: 3 }} connectNulls isAnimationActive={false} />)}</LineChart></ResponsiveContainer></div> : <Empty>{empty ?? 'No data yet.'}</Empty>}</Card>;
 }

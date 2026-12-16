@@ -1,6 +1,6 @@
 // Step 3: reporting frameworks. Each disclosure is filled from APPROVED data only (carbon inventory or ESG indicators),
 // or answered in writing. CarbonHub reports how complete each disclosure is; it never says a client complies with a framework.
-import { esgSummary } from './esg.ts'; import { catLabel } from './catalogue.ts'; import { renderCsv, renderXlsx, renderPdf, type Report, type Cell } from './report.ts';
+import { esgSummary } from './esg.ts'; import { progress, loadTotals } from './targets.ts'; import { catLabel } from './catalogue.ts'; import { renderCsv, renderXlsx, renderPdf, type Report, type Cell } from './report.ts';
 
 export const FRAMEWORKS: Record<string, { name: string; edition: string }> = {
   GRI: { name: 'GRI Standards', edition: 'GRI Universal Standards 2021 and topic standards' },
@@ -13,7 +13,8 @@ export interface Value { label: string; value: number | null; unit: string }
 export interface Ctx {
   carbon: { approved: Record<string, number>; approvedRecords: Record<string, number>; provisionalRecords: Record<string, number>; byCat: Record<string, number>; catRecords: Record<string, number>; scope2Market: number };
   esg: { metrics: any[]; derived: Record<string, number | null>; gridElectricity_kWh: number | null };
-  period: { employees?: any; revenue?: any } | null; currency: string;
+  period: { employees?: any; revenue?: any; start_date?: any; end_date?: any } | null; currency: string;
+  targets?: any[]; initiatives?: any[];
 }
 const r6 = (n: number) => Math.round(n * 1e6) / 1e6;
 const DERIVED: Record<string, { label: string; unit: string }> = {
@@ -63,6 +64,19 @@ export function evaluate(d: { source: string; data_gap?: boolean }, ctx: Ctx, re
     if (fuel === null && (ctx.carbon.approvedRecords['1'] ?? 0) > 0) gaps.push('Fuel is used (Scope 1) but its energy content is not reported. Enter "Fuel energy consumed" in GJ from bills; CarbonHub does not convert litres to energy by itself.');
     if (grid === null) gaps.push('No approved grid electricity records for this period.');
     status = !parts.length ? 'missing' : gaps.length ? 'partial' : 'complete';
+  } else if (d.source === 'targets') {
+    const ts = (ctx.targets ?? []).filter((t) => t.status === 'active' || t.status === 'achieved');
+    for (const t of ts) values.push({ label: `${t.name}: ${t.reduction_pct}% lower ${t.metric === 'absolute' ? '' : t.metric.replace('_', ' ') + ' '}Scope ${t.scopes} emissions by ${t.target_year} vs ${t.progress.baseYear ?? 'base year'}${t.progress.progressPct !== null && t.progress.progressPct !== undefined ? '; progress so far' : ''}`, value: t.progress.progressPct ?? null, unit: t.progress.progressPct !== null && t.progress.progressPct !== undefined ? '% of the way' : '' });
+    const measured = ts.filter((t) => t.progress.state === 'ok'); status = measured.length ? 'complete' : ts.length ? 'partial' : answered ? 'complete' : response?.response.trim() ? 'partial' : 'missing';
+    if (!ts.length && !answered) gaps.push('No active target. Set one on the Targets page, or explain in a written answer why there is none.'); else if (!measured.length && ts.length) gaps.push('The base year of the target has no approved emissions yet.');
+    return { status, values, gaps };
+  } else if (kind === 'initiatives') {
+    const ps = String(ctx.period?.start_date ?? '').slice(0, 10), pe = String(ctx.period?.end_date ?? '').slice(0, 10);
+    const done = (ctx.initiatives ?? []).filter((i) => i.status === 'completed' && i.actual_reduction_t !== null && (key === 'all' || String(i.scope) === key) && String(i.end_date).slice(0, 10) >= ps && String(i.end_date).slice(0, 10) <= pe);
+    for (const i of done) values.push({ label: `${i.name} (Scope ${i.scope ?? 'not set'}; measured: ${i.actual_basis})`, value: Number(i.actual_reduction_t), unit: 'tCO2e' });
+    if (done.length > 1) values.unshift({ label: 'Total measured reduction from initiatives completed in the period', value: r6(done.reduce((a, i) => a + Number(i.actual_reduction_t), 0)), unit: 'tCO2e' });
+    status = done.length || answered ? 'complete' : response?.response.trim() ? 'partial' : 'missing'; if (!done.length && !answered) gaps.push(`No completed initiative${key === 'all' ? '' : ` for Scope ${key}`} with a measured reduction ended in this period. Record one on the Targets page, or explain in a written answer.`);
+    return { status, values, gaps };
   } else { status = 'missing'; gaps.push('Unknown data source.'); }
   if (d.data_gap && status === 'complete' && !answered) { status = 'partial'; gaps.push('A breakdown this disclosure asks for is not collected yet: add it in the written answer and mark it ready.'); }
   return { status, values, gaps };
@@ -74,7 +88,9 @@ async function context(c: any, org: string, pe: any, H: any): Promise<Ctx> {
   const approved: Record<string, number> = {}, approvedRecords: Record<string, number> = {}, byCat: Record<string, number> = {}, catRecords: Record<string, number> = {}; let scope2Market = 0;
   for (const r of ap) { const s = String(r.scope); approved['scope' + s] = (approved['scope' + s] ?? 0) + Number(r.kg) / 1000; approvedRecords[s] = (approvedRecords[s] ?? 0) + r.n; if (s === '2') scope2Market += Number(r.kgm) / 1000; if (s === '3') { byCat[r.category] = (byCat[r.category] ?? 0) + Number(r.kg) / 1000; catRecords[r.category] = (catRecords[r.category] ?? 0) + r.n; } }
   const es = await esgSummary(c, org, pe.id, H); const o = (await c.query('select reporting_currency from organisations where id=$1', [org])).rows[0];
-  return { carbon: { approved, approvedRecords, provisionalRecords: Object.fromEntries(pv.map((r: any) => [String(r.scope), r.n])), byCat, catRecords, scope2Market }, esg: { metrics: es.metrics ?? [], derived: es.derived, gridElectricity_kWh: es.gridElectricity_kWh }, period: pe, currency: o?.reporting_currency || 'MYR' };
+  const periods = (await c.query('select id, label, start_date, employees, revenue from reporting_periods where org_id=$1', [org])).rows; const inits = (await c.query('select * from initiatives where org_id=$1', [org])).rows; const em = await loadTotals(c, org);
+  const targets = (await c.query("select * from targets where org_id=$1 and status in ('active','achieved')", [org])).rows.map((t: any) => ({ ...t, reduction_pct: Number(t.reduction_pct), progress: progress(t, periods, em, inits) }));
+  return { targets, initiatives: inits, carbon: { approved, approvedRecords, provisionalRecords: Object.fromEntries(pv.map((r: any) => [String(r.scope), r.n])), byCat, catRecords, scope2Market }, esg: { metrics: es.metrics ?? [], derived: es.derived, gridElectricity_kWh: es.gridElectricity_kWh }, period: pe, currency: o?.reporting_currency || 'MYR' };
 }
 
 async function disclosures(c: any, org: string, periodId: string | null, only: string | null, H: any) {

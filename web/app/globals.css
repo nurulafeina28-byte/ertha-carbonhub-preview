@@ -1,52 +1,58 @@
 @import "tailwindcss";
 
-/* Ertha CarbonHub design tokens (2026-12 redesign: clean enterprise look, navy + blue).
-   The token names are kept from the original theme so every page picks up the new look:
-   forest = primary blue, sage = muted text, mist = page background, charcoal = body text, line = borders. */
+/* Ertha CarbonHub design tokens (2026-12-18 "clean" redesign, after the client's sample design):
+   white page, soft grey rounded panels, one bright blue accent, Poppins.
+   Token names are kept so every page picks up the look: forest = primary blue, sage = muted text,
+   mist = soft grey panel, tint = light blue, charcoal = body text, navy = headings, line = borders. */
 @theme {
-  --color-forest: #1660af;
-  --color-forest-dark: #0f4c8c;
-  --color-navy: #1b2f5e;
-  --color-sage: #66708a;
-  --color-mist: #f4f6fb;
-  --color-tint: #eaf1fb;
-  --color-charcoal: #24304a;
-  --color-line: #e2e7f0;
+  --color-forest: #0071e3;
+  --color-forest-dark: #005bbf;
+  --color-navy: #111827;
+  --color-sage: #6b7280;
+  --color-mist: #f4f5f7;
+  --color-tint: #e8f2ff;
+  --color-charcoal: #1f2937;
+  --color-line: #e5e7eb;
   --color-leaf: #1f8a5b;
   --color-amber: #b26a00;
   --color-danger: #b42318;
-  --font-sans: "Segoe UI", "Open Sans", ui-sans-serif, system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
-  --shadow-card: 0 1px 2px rgba(16, 32, 64, 0.04), 0 1px 3px rgba(16, 32, 64, 0.06);
+  --font-sans: "Poppins", "Segoe UI", ui-sans-serif, system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
+  --shadow-card: none;
 }
 
 body {
-  background: var(--color-mist);
+  background: #ffffff;
   color: var(--color-charcoal);
   font-size: 14px;
   -webkit-font-smoothing: antialiased;
 }
 
-/* Page titles: one consistent style on every page. Unlayered, so it wins over the older size utilities on each h1. */
+/* Page titles: large and bold, like the sample. Unlayered, so it wins over the older size utilities on each h1. */
 main h1 {
-  font-size: 1.5rem;
-  line-height: 2rem;
+  font-size: 2rem;
+  line-height: 2.5rem;
   font-weight: 600;
   color: var(--color-navy);
-  letter-spacing: -0.01em;
+  letter-spacing: -0.02em;
 }
+main h1 + p { color: var(--color-sage); }
 
-/* Tables: quieter header, row hover. */
+/* Tables sit on white inside the grey panels. */
+main table { background: #fff; }
 main table thead th {
-  background: #f7f9fc;
+  background: #fff;
   letter-spacing: 0.02em;
   font-size: 11px;
-  font-weight: 600;
+  font-weight: 500;
   color: var(--color-sage);
 }
-main table tbody tr:hover td { background: #f9fbfe; }
+main table tbody tr:hover td { background: #f7faff; }
 
-main a.underline, main button.underline { text-underline-offset: 2px; }
+main a.underline, main button.underline { text-underline-offset: 3px; }
 
 :focus-visible { outline: 2px solid var(--color-forest); outline-offset: 2px; }
 
 input[type="checkbox"], input[type="radio"] { accent-color: var(--color-forest); }
+
+/* Soft blue glow used in the menu and on the sign-in page. */
+.glow-blue { background: radial-gradient(closest-side, rgba(0, 113, 227, 0.55), rgba(90, 169, 255, 0.25) 55%, rgba(255, 255, 255, 0) 100%); filter: blur(8px); }

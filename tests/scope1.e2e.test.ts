@@ -376,6 +376,12 @@ test('pending approvals and the consultant overview include Scope 2 and Scope 3 
   const b = await call(OWNER, 'POST', '/api/records', rec3({ reporting_month: '2025-09', asset_ref: 'APPR-S3', category: 'cat7', fuel_type: 'car_petrol', quantity: 100, unit: 'pkm', details: { assumptions: 'sample' } })); await call(OWNER, 'POST', `/api/records/${b.data.id}/evidence?name=ap3.pdf`, undefined, Buffer.from('%PDF-1.4 approvals s3')); assert.equal((await call(OWNER, 'POST', `/api/records/${b.data.id}/submit`)).status, 200);
   const ap = (await call(CONS, 'GET', '/api/approvals')).data; assert.ok(ap.some((x: any) => x.id === a.data.id && x.scope === 2) && ap.some((x: any) => x.id === b.data.id && x.scope === 3));
   const ov = (await call(CONS, 'GET', '/api/overview')).data.orgs.find((o: any) => o.id === ORG); assert.ok(ov.pending >= 2 && ov.approved_tCO2e > 0);
+  // All three scopes per client, approved and provisional kept apart; totals use Scope 2 location-based.
+  const A = ov.approved, P = ov.provisional; assert.ok(A.scope1 > 0 && A.scope2_location > 0 && A.scope3 > 0, 'approved Scope 1, 2 and 3 all present');
+  assert.ok(Math.abs(A.total_location - (A.scope1 + A.scope2_location + A.scope3)) < 1e-9 && Math.abs(ov.approved_tCO2e - A.total_location) < 1e-9 && Math.abs(A.total_market - (A.scope1 + A.scope2_market + A.scope3)) < 1e-9);
+  assert.ok(P.scope2_location > 0 && P.scope3 > 0, 'the submitted Scope 2 and 3 records count as provisional');
+  const inv = (await call(CONS, 'GET', `/api/inventory?org=${ORG}`)).data; assert.ok(Array.isArray(inv.provisionalByMonth) && inv.provisionalByMonth.some((m: any) => m.month === '2025-09' && m.scope2_location > 0 && m.scope3 > 0));
+  const pp = inv.provisionalByPeriod.reduce((t: number, x: any) => t + x.total_location, 0); assert.ok(Math.abs(pp - inv.provisional.total_location) < 1e-6, 'provisional by period adds up to the provisional total');
 });
 
 // ---------------- Phase 1 security hardening ----------------

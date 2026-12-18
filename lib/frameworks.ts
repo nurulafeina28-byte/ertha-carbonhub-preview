@@ -1,5 +1,5 @@
 // Step 3: reporting frameworks. Each disclosure is filled from APPROVED data only (carbon inventory or ESG indicators),
-// or answered in writing. CarbonHub reports how complete each disclosure is; it never says a client complies with a framework.
+// or answered in writing. Ertha Sphere reports how complete each disclosure is; it never says a client complies with a framework.
 import { esgSummary } from './esg.ts'; import { progress, loadTotals } from './targets.ts'; import { catLabel } from './catalogue.ts'; import { renderCsv, renderXlsx, renderPdf, type Report, type Cell } from './report.ts';
 
 export const FRAMEWORKS: Record<string, { name: string; edition: string }> = {
@@ -61,7 +61,7 @@ export function evaluate(d: { source: string; data_gap?: boolean }, ctx: Ctx, re
     const parts: Value[] = []; if (grid !== null) parts.push({ label: 'Grid electricity (from approved Scope 2 records)', value: r6(grid / 1000), unit: 'MWh' });
     if (solar !== null) parts.push({ label: 'Self-generated solar electricity used on site', value: r6((solar - (exp ?? 0)) / 1000), unit: 'MWh' }); if (fuel !== null) parts.push({ label: 'Fuel energy (as stated on bills)', value: r6(fuel / 3.6), unit: 'MWh' });
     if (parts.length) values.push({ label: 'Total energy consumption', value: r6(parts.reduce((a, p) => a + (p.value ?? 0), 0)), unit: 'MWh' }, ...parts);
-    if (fuel === null && (ctx.carbon.approvedRecords['1'] ?? 0) > 0) gaps.push('Fuel is used (Scope 1) but its energy content is not reported. Enter "Fuel energy consumed" in GJ from bills; CarbonHub does not convert litres to energy by itself.');
+    if (fuel === null && (ctx.carbon.approvedRecords['1'] ?? 0) > 0) gaps.push('Fuel is used (Scope 1) but its energy content is not reported. Enter "Fuel energy consumed" in GJ from bills; Ertha Sphere does not convert litres to energy by itself.');
     if (grid === null) gaps.push('No approved grid electricity records for this period.');
     status = !parts.length ? 'missing' : gaps.length ? 'partial' : 'complete';
   } else if (d.source === 'targets') {
@@ -106,7 +106,7 @@ async function disclosures(c: any, org: string, periodId: string | null, only: s
     const counts = { complete: 0, partial: 0, missing: 0 } as Record<Status, number>; for (const i of items) counts[i.status as Status]++;
     return { framework: f, ...FRAMEWORKS[f], counts, total: items.length, disclosures: items }; });
   return { period: { id: pe.id, label: pe.label, start_date: pe.start_date, end_date: pe.end_date, status: pe.status }, periods: periods.map((p: any) => ({ id: p.id, label: p.label, status: p.status })), chosen, frameworks,
-    note: 'Figures come from approved data only. "Complete" means CarbonHub has the information the disclosure asks for; it is not a statement that the report complies with the framework.' };
+    note: 'Figures come from approved data only. "Complete" means Ertha Sphere has the information the disclosure asks for; it is not a statement that the report complies with the framework.' };
 }
 
 const fmtV = (v: Value) => `${v.label}: ${v.value === null ? 'n/a' : Number(v.value.toFixed(3)).toLocaleString('en-US', { maximumFractionDigits: 3 })} ${v.unit}`;

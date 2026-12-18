@@ -1,6 +1,6 @@
 @import "tailwindcss";
 
-/* Ertha CarbonHub design tokens (2026-12-18 "clean" redesign, after the client's sample design):
+/* Ertha Sphere design tokens (2026-12-18 "clean" redesign, after the client's sample design):
    white page, soft grey rounded panels, one bright blue accent, Poppins.
    Token names are kept so every page picks up the look: forest = primary blue, sage = muted text,
    mist = soft grey panel, tint = light blue, charcoal = body text, navy = headings, line = borders. */
@@ -56,3 +56,11 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--color-forest);
 
 /* Soft blue glow used in the menu and on the sign-in page. */
 .glow-blue { background: radial-gradient(closest-side, rgba(0, 113, 227, 0.55), rgba(90, 169, 255, 0.25) 55%, rgba(255, 255, 255, 0) 100%); filter: blur(8px); }
+
+/* File pickers (bill upload, evidence, imports): a white pill button instead of the plain browser control. */
+input[type="file"] { font-size: 13px; color: var(--color-sage); }
+input[type="file"]::file-selector-button {
+  margin-right: 12px; border: 1px solid var(--color-forest); border-radius: 9999px; background: #fff;
+  padding: 8px 18px; font: inherit; font-weight: 500; color: var(--color-forest); cursor: pointer;
+}
+input[type="file"]::file-selector-button:hover { background: var(--color-tint); }

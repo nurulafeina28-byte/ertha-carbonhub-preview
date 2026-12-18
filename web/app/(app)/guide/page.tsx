@@ -1,5 +1,5 @@
 'use client';
-// Step-by-step guide to using CarbonHub, in plain language.
+// Step-by-step guide to using Ertha Sphere, in plain language.
 import Link from 'next/link'; import { Card } from '@/components/ui';
 const A = ({ href, children }: { href: string; children: React.ReactNode }) => <Link className="text-forest underline" href={href}>{children}</Link>;
 const STEPS: { t: string; who: string; body: React.ReactNode[] }[] = [
@@ -12,7 +12,7 @@ const STEPS: { t: string; who: string; body: React.ReactNode[] }[] = [
   { t: '7. Reports and frameworks', who: 'Consultant or client administrator', body: [<>On <A href="/frameworks">Frameworks</A>, choose GRI, Bursa Malaysia, IFRS S1/S2 or SEDG, see which disclosures are complete, write the narrative answers and download a draft report.</>, <>On <A href="/reports">Reports</A>, download the GHG inventory and other reports as PDF, Excel or CSV.</>, <>Close the reporting period on <A href="/settings">Organisation</A> when the year is final. Closed periods are locked.</>] },
 ];
 export default function Guide() {
-  return <><h1 className="mb-1 text-xl font-semibold">Guide: how to use CarbonHub</h1><p className="mb-4 text-sm text-sage">Follow these steps in order for each reporting year. Each step says who usually does it.</p>
+  return <><h1 className="mb-1 text-xl font-semibold">Guide: how to use Ertha Sphere</h1><p className="mb-4 text-sm text-sage">Follow these steps in order for each reporting year. Each step says who usually does it.</p>
     {STEPS.map((s) => <Card key={s.t} title={s.t}><p className="mb-2 text-xs font-medium text-sage">Who: {s.who}</p><ul className="list-disc space-y-1 pl-5 text-sm">{s.body.map((b, i) => <li key={i}>{b}</li>)}</ul></Card>)}
-    <Card title="Good to know"><ul className="list-disc space-y-1 pl-5 text-sm"><li>Figures marked <b>provisional</b> or <b>draft</b> are not in the official totals.</li><li>Every change is recorded in the audit log.</li><li>CarbonHub never makes up an emission factor. If no factor fits, the calculation is blocked until one is added from a published source.</li><li>Automatic bill reading and insights are suggestions. A person always checks them.</li></ul></Card></>;
+    <Card title="Good to know"><ul className="list-disc space-y-1 pl-5 text-sm"><li>Figures marked <b>provisional</b> or <b>draft</b> are not in the official totals.</li><li>Every change is recorded in the audit log.</li><li>Ertha Sphere never makes up an emission factor. If no factor fits, the calculation is blocked until one is added from a published source.</li><li>Automatic bill reading and insights are suggestions. A person always checks them.</li></ul></Card></>;
 }

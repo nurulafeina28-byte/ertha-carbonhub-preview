@@ -1,5 +1,5 @@
 'use client';
-// Upload a bill: CarbonHub reads it in the browser (free PDF text reading and OCR, no AI service), suggests the figures, a person checks them,
+// Upload a bill: Ertha Sphere reads it in the browser (free PDF text reading and OCR, no AI service), suggests the figures, a person checks them,
 // and the record is saved as a DRAFT with the bill attached as evidence. It counts only after submit, review and a consultant's approval.
 import Link from 'next/link'; import { useRouter } from 'next/navigation'; import { useEffect, useRef, useState } from 'react';
 import { api, EDIT_ROLES, FUEL } from '@/lib/api'; import { useApp } from '@/components/Auth'; import { parseBill, type BillReading } from '@/lib/billparse'; import { readBillText } from '@/lib/billread';
@@ -29,7 +29,7 @@ export default function Page() {
   if (!can) return <Card><Empty>Your role can view data but not add records.</Empty></Card>;
   const S = (label: string, v: any, set: (x: string) => void, opts: [string, string][], blank?: string) => <select aria-label={label} className={inp} value={v ?? ''} onChange={(e) => set(e.target.value)}>{blank !== undefined && <option value="">{blank}</option>}{opts.map(([a, b]) => <option key={a} value={a}>{b}</option>)}</select>;
   return <><h1 className="mb-1 text-xl font-semibold">Upload a bill</h1>
-    <p className="mb-3 text-xs text-sage">Upload an electricity bill (TNB, SESB, Sarawak Energy), a water bill or a fuel receipt as a PDF or photo. CarbonHub reads it inside your browser with free, built-in reading (no AI service; the file is not sent anywhere for reading), fills in the figures it finds, and you check them. The record is saved as a <b>draft</b> with the bill attached. It counts in the inventory only after it is submitted and a consultant approves it.</p>{fl.node}
+    <p className="mb-3 text-xs text-sage">Upload an electricity bill (TNB, SESB, Sarawak Energy), a water bill or a fuel receipt as a PDF or photo. Ertha Sphere reads it inside your browser with free, built-in reading (no AI service; the file is not sent anywhere for reading), fills in the figures it finds, and you check them. The record is saved as a <b>draft</b> with the bill attached. It counts in the inventory only after it is submitted and a consultant approves it.</p>{fl.node}
     <Card title="1. Choose the bill"><div className="flex flex-wrap items-center gap-2"><input ref={fileRef} aria-label="Bill file" type="file" accept=".pdf,.png,.jpg,.jpeg" onChange={(e) => { setFile(e.target.files?.[0] ?? null); setRd(null); }} />
       <Btn kind="primary" onClick={read} disabled={!file || !!step}>{step ? 'Reading…' : 'Read bill'}</Btn></div>{step && <p role="status" className="mt-2 text-xs text-sage">{step}</p>}</Card>
     {rd && <Card title="2. Check the figures">

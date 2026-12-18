@@ -1,4 +1,4 @@
-// PREVIEW HOSTING ONLY. Starts the unchanged Ertha CarbonHub app (mock sign-in + API + Next.js web app) with a
+// PREVIEW HOSTING ONLY. Starts the unchanged Ertha Sphere app (mock sign-in + API + Next.js web app) with a
 // PREVIEW database and SAMPLE DATA, behind a single URL that asks for a preview access code first.
 // It never connects to Supabase or any real client data. Not for production: see SETUP.md / STAGING_CHECKLIST.md.
 //
@@ -86,14 +86,14 @@ async function boot() {
     { ...env, NODE_ENV: 'production', API_URL: `http://127.0.0.1:${INTERNAL.api}` });
   await waitFor(INTERNAL.api, '/api/config'); await waitFor(INTERNAL.web, '/login');
   if ((await countRecords(DATABASE_URL)) === 0 && fs.existsSync(path.join(ROOT, 'data/company/factors.csv'))) { log('loading the company data (Carbon Emission Tracker) through the real API'); await runOnce([...strip, 'scripts/company/company-data.ts'], env); }
-  state = 'ready'; log(`Ertha CarbonHub PREVIEW is ready at ${PUBLIC_URL}`);
+  state = 'ready'; log(`Ertha Sphere PREVIEW is ready at ${PUBLIC_URL}`);
 }
 
 // ---------- public front door: access code, then route to the app ----------
 const page = (title, body, status = 200, extra = {}) => (res) => { res.writeHead(status, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'x-frame-options': 'DENY', 'referrer-policy': 'no-referrer', 'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'", ...extra });
   res.end(`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${title}</title><style>body{font:16px/1.5 system-ui,sans-serif;background:#f4f7f5;color:#17302a;display:grid;place-items:center;min-height:100vh;margin:0}main{background:#fff;padding:32px;border-radius:12px;box-shadow:0 2px 12px #0001;max-width:420px;width:90%}h1{font-size:20px;margin:0 0 8px}p{color:#4a5f59;font-size:14px}input{width:100%;box-sizing:border-box;padding:10px;font-size:16px;border:1px solid #b8c7c2;border-radius:8px;margin:8px 0 12px}button{background:#17694f;color:#fff;border:0;padding:10px 18px;border-radius:8px;font-size:15px;cursor:pointer}.err{color:#a3261d}</style></head><body><main>${body}</main></body></html>`); };
-const loginPage = (err = '') => page('Ertha CarbonHub preview', `<h1>Ertha CarbonHub preview</h1><p>PREVIEW environment with the company data loaded from the Carbon Emission Tracker (no sample data). Enter the preview access code you were given.</p>${err ? `<p class="err">${err}</p>` : ''}<form method="post" action="/__preview/login"><input name="code" type="password" autocomplete="current-password" autofocus aria-label="Preview access code" placeholder="Preview access code"><button>Open preview</button></form>`, err ? 401 : 200);
-const startingPage = () => page('Starting…', `<h1>Ertha CarbonHub preview is starting</h1><p>${state === 'failed' ? 'The preview could not start. Check the service logs.' : 'Loading the company data. This page refreshes by itself; it usually takes under a minute.'}</p>`, 503, state === 'failed' ? {} : { refresh: '5' });
+const loginPage = (err = '') => page('Ertha Sphere preview', `<h1>Ertha Sphere preview</h1><p>PREVIEW environment with the company data loaded from the Carbon Emission Tracker (no sample data). Enter the preview access code you were given.</p>${err ? `<p class="err">${err}</p>` : ''}<form method="post" action="/__preview/login"><input name="code" type="password" autocomplete="current-password" autofocus aria-label="Preview access code" placeholder="Preview access code"><button>Open preview</button></form>`, err ? 401 : 200);
+const startingPage = () => page('Starting…', `<h1>Ertha Sphere preview is starting</h1><p>${state === 'failed' ? 'The preview could not start. Check the service logs.' : 'Loading the company data. This page refreshes by itself; it usually takes under a minute.'}</p>`, 503, state === 'failed' ? {} : { refresh: '5' });
 const cookies = (req) => Object.fromEntries((req.headers.cookie ?? '').split(';').map((s) => s.trim().split('=')).filter((p) => p.length === 2));
 const authed = (req) => { const v = cookies(req).ch_preview ?? ''; return v.length === GATE_TOKEN.length && crypto.timingSafeEqual(Buffer.from(v), Buffer.from(GATE_TOKEN)); };
 const attempts = new Map(); // ip -> [count, windowStart]

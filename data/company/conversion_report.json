@@ -183,7 +183,25 @@
    }
   }
  ],
- "factor_notes": [],
+ "factor_notes": [
+  "EF005 Domestic Waste (Landfill): 2026 value matches DESNZ 2026 (Waste disposal: Household residual waste, landfill 497.28993 kgCO2e/tonne / 1000)",
+  "EF006 Metal: Mixed Cans: 2026 value matches DESNZ 2026 (Waste disposal: Metal: mixed cans, closed-loop recycling 4.65358 kgCO2e/tonne / 1000)",
+  "EF007 Paper and board: board: 2026 value matches DESNZ 2026 (Waste disposal: Paper and board: board, closed-loop recycling 4.65358 kgCO2e/tonne / 1000)",
+  "EF008 Paper and board: mixed: 2026 value matches DESNZ 2026 (Waste disposal: Paper and board: mixed, closed-loop recycling 4.65358 kgCO2e/tonne / 1000)",
+  "EF009 Plastics: 2026 value matches DESNZ 2026 (Waste disposal: Plastics: average plastics, closed-loop recycling 4.65358 kgCO2e/tonne / 1000)",
+  "EF010 National rail: 2026 value matches DESNZ 2026 (Business travel- land: National rail CO2 0.03056 + WTT- rail 0.00897); full CO2e + WTT would be 0.03989",
+  "EF011 Business Car: 2026 value matches DESNZ 2026 (Business travel- land: Average car, petrol CO2 0.16084 + WTT- cars average petrol 0.04599); full CO2e + WTT would be 0.20751",
+  "EF012 International Flight: 2026 value matches DESNZ 2026 (Business travel- air: International, to/from non-UK, average passenger, with RF, CO2 0.14166 + WTT- flights 0.02162); full CO2e + WTT would be 0.16415",
+  "EF013 Car (average) - Diesel: 2026 value matches DESNZ 2026 (Business travel- land: Average car, diesel CO2 0.17097 + WTT- cars average diesel 0.04146); full CO2e + WTT would be 0.21411",
+  "EF014 Car (average) - Petrol: 2026 value matches DESNZ 2026 (Business travel- land: Average car, petrol CO2 0.16084 + WTT- cars average petrol 0.04599); full CO2e + WTT would be 0.20751",
+  "EF015 Car (Large) - Diesel: 2026 value matches DESNZ 2026 (Business travel- land: Large car, diesel CO2 0.20737 + WTT- cars large diesel 0.0507); full CO2e + WTT would be 0.25975",
+  "EF016 Car (Large) - Petrol: 2026 value matches DESNZ 2026 (Business travel- land: Large car, petrol CO2 0.26538 + WTT- cars large petrol 0.07528); full CO2e + WTT would be 0.34134",
+  "EF017 Bus: 2026 value matches DESNZ 2026 (Business travel- land: Local bus (not London) CO2 0.12462 + WTT- bus 0.03174); full CO2e + WTT would be 0.15726",
+  "EF018 Motorbike (average): 2026 value matches DESNZ 2026 (Business travel- land: Motorbike average CO2 0.11138 + WTT- motorbike average 0.02956); full CO2e + WTT would be 0.14323",
+  "EF019 Train: 2026 value matches DESNZ 2026 (Business travel- land: Light rail and tram CO2 0.02093 + WTT- rail light rail and tram 0.00749); full CO2e + WTT would be 0.0287",
+  "EF020 MRT: 2026 value matches DESNZ 2026 (Business travel- land: Light rail and tram CO2 0.02093 + WTT- rail light rail and tram 0.00749 (UK light rail used for Malaysian MRT)); full CO2e + WTT would be 0.0287",
+  "EF022 LRT: 2026 value matches DESNZ 2026 (Business travel- land: Light rail and tram CO2 0.02093 + WTT- rail light rail and tram 0.00749 (UK light rail used for Malaysian LRT)); full CO2e + WTT would be 0.0287"
+ ],
  "rows_skipped": [
   {
    "record_id": "R00038",

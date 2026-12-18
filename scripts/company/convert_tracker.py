@@ -13,6 +13,29 @@ SOURCE_URL = {
 }
 # The tracker's grid factor (0.74) equals the latest published Peninsular Malaysia value, so it is cited exactly.
 GRID_PUB = 'Energy Commission (Suruhanjaya Tenaga), Grid Emission Factor (GEF) in Malaysia 2022-2024 (Provisional), published 23 Feb 2026: Peninsular Malaysia 2024 = 0.740 kgCO2e/kWh, the latest year published, used for 2025 and 2026'
+# DESNZ 2026 check (UK Government GHG Conversion Factors for Company Reporting 2026, full set, version 1, uploaded by the client 2026-12-18).
+# For each tracker activity: (tracker 2026 value, how it is made up from the published tables, the full CO2e + WTT alternative).
+# Every tracker 2026 value equals the published "kg CO2e of CO2 per unit" column + the WTT factor (travel) or the published per-tonne factor / 1000 (waste).
+DESNZ26_URL = 'https://www.gov.uk/government/publications/greenhouse-gas-reporting-conversion-factors-2026'
+DESNZ26 = {
+  'waste_domestic_landfill': (0.49728993, "Waste disposal: Household residual waste, landfill 497.28993 kgCO2e/tonne / 1000", None),
+  'waste_metal_mixed_cans': (0.00465358, "Waste disposal: Metal: mixed cans, closed-loop recycling 4.65358 kgCO2e/tonne / 1000", None),
+  'waste_paper_board': (0.00465358, "Waste disposal: Paper and board: board, closed-loop recycling 4.65358 kgCO2e/tonne / 1000", None),
+  'waste_paper_mixed': (0.00465358, "Waste disposal: Paper and board: mixed, closed-loop recycling 4.65358 kgCO2e/tonne / 1000", None),
+  'waste_plastics': (0.00465358, "Waste disposal: Plastics: average plastics, closed-loop recycling 4.65358 kgCO2e/tonne / 1000", None),
+  'travel_national_rail': (0.03953, "Business travel- land: National rail CO2 0.03056 + WTT- rail 0.00897", 0.03989),
+  'travel_business_car': (0.20683, "Business travel- land: Average car, petrol CO2 0.16084 + WTT- cars average petrol 0.04599", 0.20751),
+  'travel_international_flight': (0.16328, "Business travel- air: International, to/from non-UK, average passenger, with RF, CO2 0.14166 + WTT- flights 0.02162", 0.16415),
+  'commute_car_average_diesel': (0.21243, "Business travel- land: Average car, diesel CO2 0.17097 + WTT- cars average diesel 0.04146", 0.21411),
+  'commute_car_average_petrol': (0.20683, "Business travel- land: Average car, petrol CO2 0.16084 + WTT- cars average petrol 0.04599", 0.20751),
+  'commute_car_large_diesel': (0.25807, "Business travel- land: Large car, diesel CO2 0.20737 + WTT- cars large diesel 0.0507", 0.25975),
+  'commute_car_large_petrol': (0.34066, "Business travel- land: Large car, petrol CO2 0.26538 + WTT- cars large petrol 0.07528", 0.34134),
+  'commute_bus': (0.15636, "Business travel- land: Local bus (not London) CO2 0.12462 + WTT- bus 0.03174", 0.15726),
+  'commute_motorbike_average': (0.14094, "Business travel- land: Motorbike average CO2 0.11138 + WTT- motorbike average 0.02956", 0.14323),
+  'commute_train': (0.02842, "Business travel- land: Light rail and tram CO2 0.02093 + WTT- rail light rail and tram 0.00749", 0.0287),
+  'commute_mrt': (0.02842, "Business travel- land: Light rail and tram CO2 0.02093 + WTT- rail light rail and tram 0.00749 (UK light rail used for Malaysian MRT)", 0.0287),
+  'commute_lrt': (0.02842, "Business travel- land: Light rail and tram CO2 0.02093 + WTT- rail light rail and tram 0.00749 (UK light rail used for Malaysian LRT)", 0.0287),
+}
 wb = openpyxl.load_workbook(src, data_only=True)
 
 # Workbook activity -> (CarbonHub scope, category, activity_type code, unit). Names compared case-insensitively.
@@ -65,6 +88,14 @@ for r in ws.iter_rows(min_row=2, values_only=True):
                       'source_url': SOURCE_URL.get(str(source or '').strip(), ''),
                       'methodology': f'Client tracker factor; unit recorded as "{efunit}", applied as kgCO2e per {u} (tracker formula: Emissions kgCO2e = quantity x factor)' + ('; includes well-to-tank per tracker notes' if c3 in ('cat6', 'cat7') else ''),
                       'is_illustrative': 'no' if verified else 'yes'})
+        if str(source or '').strip() == 'DEFRA':
+            d = DESNZ26.get(code_type); row = frows[-1]; row['source_url'] = DESNZ26_URL
+            row['source_publication'] = 'UK Government GHG Conversion Factors for Company Reporting (DESNZ/DEFRA). 2026 values checked against the 2026 full set (version 1); 2025 values as recorded in the tracker (2025 edition, not re-checked)'
+            if y == 2026:
+                if not d or abs(float(v) - d[0]) > 1e-9: raise SystemExit(f'{efid} {act} 2026 value {v} does not match the DESNZ 2026 check table: review before importing')
+                row['publication_year'] = '2026'
+                row['methodology'] = f'Checked 2026-12-18 against DESNZ 2026 full set v1: {d[1]} = {d[0]}' + (f'. Covers CO2 only plus well-to-tank; the published full CO2e (CO2+CH4+N2O) plus well-to-tank would be {d[2]}' if d[2] else '')
+                report['factor_notes'].append(f'{efid} {act}: 2026 value matches DESNZ 2026 ({d[1]})' + (f'; full CO2e + WTT would be {d[2]}' if d[2] else ''))
     ef_by_act[key] = efid; report['factors_imported'].append({'ef_id': efid, 'code': f'ETT-{efid}', 'activity': act, 'verified': verified, 'source': source})
 # (SOURCE_URL and GRID_PUB are defined at the top of the file.)
 # Scope 1 factors are imported only if activity rows use them (none do in this workbook) - listed for information.

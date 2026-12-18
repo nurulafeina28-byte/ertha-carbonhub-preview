@@ -100,6 +100,16 @@ for r in ws.iter_rows(min_row=2, values_only=True):
 # (SOURCE_URL and GRID_PUB are defined at the top of the file.)
 # Scope 1 factors are imported only if activity rows use them (none do in this workbook) - listed for information.
 with open(f'{out}/factors.csv', 'w', newline='') as fh: w = csv.DictWriter(fh, FH); w.writeheader(); w.writerows(frows)
+# Client decision 2026-12-18: use the full published CO2e (CO2 + CH4 + N2O) plus well-to-tank for 2026 travel and commuting.
+# Loaded as NEW factor versions on top of the tracker values (the tracker values stay in the factor history).
+co2e_rows = []
+for fr in frows:
+    d = DESNZ26.get(fr['activity_type'])
+    if fr['source_org'] == 'DEFRA' and fr['effective_year'] == 2026 and d and d[2]:
+        co2e_rows.append({**fr, 'value': repr(d[2]), 'publication_year': '2026', 'methodology': f'DESNZ 2026 full set v1, {d[1].split(" CO2 ")[0]}: full CO2e (CO2 + CH4 + N2O) plus well-to-tank = {d[2]} kgCO2e per {fr["unit"]}. Replaces the tracker value {d[0]} (CO2 only plus well-to-tank), client decision 2026-12-18'})
+with open(f'{out}/factors_desnz2026_co2e.csv', 'w', newline='') as fh: w = csv.DictWriter(fh, FH); w.writeheader(); w.writerows(co2e_rows)
+FULL26 = {r['activity_type']: (DESNZ26[r['activity_type']][0], DESNZ26[r['activity_type']][2]) for r in co2e_rows}
+report['expected_totals_kg'] = {}
 
 # ---- activity data
 AH = ['reporting_month', 'facility', 'department', 'scope', 'category', 'fuel_type', 'quantity', 'unit', 'asset_ref', 'description', 'remarks', 'distance_km', 'calc_method', 'grid_region', 'renewable_qty', 'instrument_type', 'instrument_ref', 'supplier_factor', 'supplier_unit', 'supplier_source', 'assumptions']
@@ -114,6 +124,7 @@ for r in ws.iter_rows(min_row=2, values_only=True):
     sc, c3, code_type, u = m; y = date.year
     if UNIT.get(unit) != u: raise SystemExit(f'Unit mismatch row {rid}: {unit}')
     kg = r[ix['Emission_kgCO2e']]; report['tracker_totals_kg'].setdefault(str(y), collections.Counter())[c3] += float(kg or 0)
+    report['expected_totals_kg'].setdefault(str(y), collections.Counter())[c3] += float(kg or 0) + (float(q) * (FULL26[code_type][1] - FULL26[code_type][0]) if y == 2026 and code_type in FULL26 else 0)
     one_way, days = r[ix['One-Way Distance']], r[ix['Working Days']]
     row = {k: '' for k in AH}
     row.update({'reporting_month': date.strftime('%Y-%m'), 'facility': FACILITY.get(r[ix['Location']], r[ix['Location']]), 'scope': sc, 'category': c3, 'fuel_type': code_type if sc != 2 else '',
@@ -126,5 +137,6 @@ for y, rows in by_year.items():
     with open(f'{out}/activity_FY{y}.csv', 'w', newline='') as fh: w = csv.DictWriter(fh, AH); w.writeheader(); w.writerows(rows)
     report['rows_by_year'][str(y)] = len(rows)
 report['tracker_totals_kg'] = {y: {k: round(v, 6) for k, v in c.items()} for y, c in report['tracker_totals_kg'].items()}
+report['expected_totals_kg'] = {y: {k: round(v, 6) for k, v in c.items()} for y, c in report['expected_totals_kg'].items()}
 json.dump(report, open(f'{out}/conversion_report.json', 'w'), indent=1, default=str)
-print(json.dumps({k: report[k] for k in ('rows_by_year', 'tracker_totals_kg')}, indent=1)); print('skipped rows', len(report['rows_skipped']), 'factors', len(frows), 'skipped factors', [f['ef_id'] or f['activity'] for f in report['factors_skipped']])
+print(json.dumps({k: report[k] for k in ('rows_by_year', 'tracker_totals_kg', 'expected_totals_kg')}, indent=1)); print('skipped rows', len(report['rows_skipped']), 'factors', len(frows), 'skipped factors', [f['ef_id'] or f['activity'] for f in report['factors_skipped']])

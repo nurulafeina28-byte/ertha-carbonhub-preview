@@ -24,13 +24,14 @@ for (const y of ['2025', '2026']) periods[y] = (await go(U.CONS, 'POST', `/api/o
 for (const c of ['cat1', 'cat5', 'cat6', 'cat7']) await go(U.CONS, 'PUT', `/api/orgs/${ORG}/scope3/${c}`, { status: 'active' });
 const fr = await go(U.SUPER, 'POST', `/api/factors/import?name=factors.csv&org=${ORG}`, undefined, fs.readFileSync(path.join(DIR, 'factors.csv')));
 console.log(`Company factors: ${fr.results.length} factor versions saved for ${NAME} only.`);
-const want: Record<string, Record<string, number>> = report.tracker_totals_kg ?? {}; let bad = 0;
+if (fs.existsSync(path.join(DIR, 'factors_desnz2026_co2e.csv'))) { const f2 = await go(U.SUPER, 'POST', `/api/factors/import?name=factors_desnz2026_co2e.csv&org=${ORG}`, undefined, fs.readFileSync(path.join(DIR, 'factors_desnz2026_co2e.csv'))); console.log(`DESNZ 2026 full CO2e: ${f2.results.length} new factor versions (2026 travel and commuting; the tracker values stay in the history).`); }
+const want: Record<string, Record<string, number>> = report.expected_totals_kg ?? report.tracker_totals_kg ?? {}; let bad = 0; // tracker totals, with 2026 travel and commuting recalculated at full CO2e
 for (const y of ['2025', '2026']) {
   const ir = await go(U.CONS, 'POST', `/api/import?org=${ORG}&period=${periods[y]}&name=activity_FY${y}.csv`, undefined, fs.readFileSync(path.join(DIR, `activity_FY${y}.csv`)));
   const rows: any[] = await go(U.CONS, 'GET', `/api/records?org=${ORG}&period=${periods[y]}`); const got: Record<string, number> = {};
   for (const r of rows) { if (!r.emissions) throw new Error(`Record ${r.asset_ref} has no calculation`); if (r.emissions.factorSet !== 'client' || !String(r.emissions.factorId).startsWith('ETT-')) throw new Error(`Record ${r.asset_ref} did not use the company factor`); const k = r.scope === 2 ? 'electricity' : r.category; got[k] = (got[k] ?? 0) + r.emissions.kgCO2e; }
-  const exp = want[y] ?? {}; const line = Object.keys({ ...exp, ...got }).sort().map((k) => { const ok = Math.abs((got[k] ?? 0) - (exp[k] ?? 0)) <= 0.01 + 1e-6 * rows.length; if (!ok) bad++; return `${k} ${(got[k] ?? 0).toFixed(3)} vs tracker ${(exp[k] ?? 0).toFixed(3)}${ok ? '' : ' MISMATCH'}`; });
+  const exp = want[y] ?? {}; const line = Object.keys({ ...exp, ...got }).sort().map((k) => { const ok = Math.abs((got[k] ?? 0) - (exp[k] ?? 0)) <= 0.01 + 1e-6 * rows.length; if (!ok) bad++; return `${k} ${(got[k] ?? 0).toFixed(3)} vs expected ${(exp[k] ?? 0).toFixed(3)} (tracker ${(report.tracker_totals_kg?.[y]?.[k] ?? 0).toFixed(3)})${ok ? '' : ' MISMATCH'}`; });
   console.log(`FY${y}: ${ir.saved} draft records. kgCO2e by area: ${line.join('; ')}`);
 }
-if (bad) throw new Error(`Company data check failed: ${bad} totals differ from the tracker`); console.log('Company data verified against the tracker totals (records are drafts until evidence is added and a consultant approves).');
+if (bad) throw new Error(`Company data check failed: ${bad} totals differ from the tracker`); console.log('Company data verified against the tracker totals (2026 travel and commuting at full CO2e; records are drafts until evidence is added and a consultant approves).');
 srv.close(); await closePool();

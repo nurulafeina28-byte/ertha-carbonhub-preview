@@ -5,6 +5,15 @@ base = f"http://127.0.0.1:{sys.argv[1] if len(sys.argv)>1 else 3055}"; errs=[]; 
 def ok(n,c): log.append(("PASS " if c else "FAIL ")+n)
 open("/tmp/invoice.pdf","wb").write(b"%PDF-1.4 demo")
 open("/tmp/import.csv","w").write("reporting_month,facility,department,category,fuel_type,quantity,unit,asset_ref,description,remarks,distance_km\n2025-04,Plant 2,Logistics,mobile,diesel,80,L,TRK-1,Truck,,\n2025-04,Nowhere,,mobile,diesel,80,L,,,,\n")
+def text_pdf(lines):  # minimal one-page PDF with real text (SYNTHETIC bill for tests)
+    esc=lambda t: t.replace("\\","\\\\").replace("(","\\(").replace(")","\\)")
+    st="BT /F1 12 Tf 50 780 Td 16 TL "+" ".join(f"({esc(l)}) Tj T*" for l in lines)+" ET"
+    objs=["<</Type/Catalog/Pages 2 0 R>>","<</Type/Pages/Kids[3 0 R]/Count 1>>","<</Type/Page/Parent 2 0 R/MediaBox[0 0 595 842]/Resources<</Font<</F1 4 0 R>>>>/Contents 5 0 R>>","<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>",f"<</Length {len(st)}>>stream\n{st}\nendstream"]
+    out="%PDF-1.4\n"; offs=[]
+    for i,o in enumerate(objs): offs.append(len(out)); out+=f"{i+1} 0 obj\n{o}\nendobj\n"
+    x=len(out); out+=f"xref\n0 {len(objs)+1}\n0000000000 65535 f \n"+"".join(f"{o:010d} 00000 n \n" for o in offs)+f"trailer\n<</Size {len(objs)+1}/Root 1 0 R>>\nstartxref\n{x}\n%%EOF\n"
+    return out.encode("latin-1")
+TNB=["TENAGA NASIONAL BERHAD","Bil Elektrik / Electricity Bill","No. Akaun: 2200 1234 5678","Tarikh Bil: 05.04.2025","Tempoh Bil: 01.03.2025 - 31.03.2025","Kadar 21.80 sen/kWh","Jumlah Penggunaan 2,010 kWh","Jumlah Perlu Dibayar RM 512.30"]
 def newpage(b):
     ctx = b.new_context(accept_downloads=True); pg = ctx.new_page(); pg.set_default_timeout(20000); reqs=[]
     pg.on("pageerror", lambda e: errs.append(str(e))); pg.on("console", lambda m: m.type=="error" and not re.search(r"4\d\d|Failed to load resource", m.text) and errs.append(m.text)); pg.on("request", lambda r: reqs.append(r) if "/api/" in r.url else None)
@@ -14,7 +23,10 @@ def login(pg, n, pw="correct-horse"):
 def out(pg): pg.click("button:has-text('Sign out')"); pg.wait_for_url("**/login")
 def settle(pg): pg.wait_for_selector("[role=status]:has-text('Loading')", state='detached')
 PATHS = {'Dashboard': '/dashboard', 'Scope 1 emissions': '/scope1', 'Scope 2 emissions': '/scope2', 'Scope 3 emissions': '/scope3', 'ESG data': '/esg', 'Frameworks': '/frameworks', 'Targets': '/targets', 'Activity register': '/records', 'New record': '/records/new', 'Data quality': '/quality', 'Emission factors': '/factors', 'Reports': '/reports', 'Organisation': '/settings', 'Users': '/users', 'Pending approvals': '/approvals', 'Client organisations': '/clients', 'Overview': '/overview'}
-def nav(pg, t): pg.click(f"nav >> a:text-is('{t}')"); pg.wait_for_url("**" + PATHS[t]); settle(pg)
+def nav(pg, t):
+    if t.startswith("Scope "): pg.click("nav >> a:text-is('Dashboard')"); pg.wait_for_url("**/dashboard"); settle(pg); pg.click(f"main >> a:text-is('{t}')")
+    else: pg.click(f"nav >> a:text-is('{t}')")
+    pg.wait_for_url("**" + PATHS[t]); settle(pg)
 with sync_playwright() as p:
     b = p.chromium.launch()
     try:
@@ -26,6 +38,18 @@ with sync_playwright() as p:
         login(pg,4); pg.wait_for_url("**/dashboard"); pg.wait_for_selector("text=GHG inventory dashboard")
         ok("data owner signed in to ABC; no consultant or user-management nav", "ABC Manufacturing" in pg.inner_text("[aria-label=Organisation]") and pg.query_selector("nav >> text=Overview") is None and pg.query_selector("nav >> text=Users") is None)
         ok("API calls carry bearer token, never x-user-id", all(r.headers.get("authorization","").startswith("Bearer ") and "x-user-id" not in r.headers for r in pg.reqs if not r.url.endswith("/api/config")))
+        # ---- Final adjustments: no Scope buttons in the menu, guide page, scope + category filter, bill upload (PDF text and scanned image)
+        ok("menu has no separate Scope 1/2/3 buttons; Scope pages are reached from the dashboard", pg.query_selector("nav >> a:text-is('Scope 1 emissions')") is None and pg.query_selector("main >> a:text-is('Scope 3 emissions')") is not None)
+        pg.click("text=Guide: how to use CarbonHub"); pg.wait_for_url("**/guide"); ok("guide page shows the step-by-step instructions", "Upload bill" in pg.inner_text("main") and "approve" in pg.inner_text("main").lower())
+        nav(pg,"Dashboard"); pg.select_option("[aria-label=Scope]","3"); ok("dashboard category list follows the chosen scope", "Business travel" in pg.inner_text("[aria-label=Category]") and "Mobile combustion" not in pg.inner_text("[aria-label=Category]"))
+        pg.click("nav >> a:text-is('Upload bill')"); pg.wait_for_url("**/upload"); pg.set_input_files("[aria-label='Bill file']", files=[{"name":"tnb-march.pdf","mimeType":"application/pdf","buffer":text_pdf(TNB)}]); pg.click("button:has-text('Read bill')")
+        pg.wait_for_selector("[aria-label='Bill quantity']"); ok("PDF bill read: electricity, 2,010 kWh, March 2025, account filled in for checking", pg.input_value("[aria-label='Bill type']")=="electricity" and pg.input_value("[aria-label='Bill quantity']")=="2010" and pg.input_value("[aria-label='Bill month']")=="2025-03" and pg.input_value("[aria-label='Bill account']")=="220012345678" and "please check" in pg.inner_text("main"))
+        pg.click("button:has-text('Save as draft with the bill attached')"); pg.wait_for_selector("main [role=alert]:has-text('Choose the facility')"); ok("bill cannot be saved until a facility is chosen", True)
+        pg.select_option("[aria-label='Bill facility']", index=1); pg.click("button:has-text('Save as draft with the bill attached')"); pg.wait_for_url(re.compile(r".*/records/[0-9a-f-]{36}$")); pg.wait_for_selector("button:has-text('tnb-march.pdf')"); m=pg.inner_text("main")
+        ok("bill saved as a DRAFT Scope 2 record with the bill attached as evidence", "Scope 2" in m and "draft" in m.lower() and "Read automatically from the bill" in m and "2010" in m.replace(",","") and "kWh" in m)
+        ip=newpage(b); ip.set_viewport_size({"width":900,"height":420}); ip.set_content("<pre style='font:22px DejaVu Sans,sans-serif;margin:20px;color:#000;background:#fff'>"+"\n".join(TNB)+"</pre>"); png=ip.screenshot(); ip.context.close()
+        pg.click("nav >> a:text-is('Upload bill')"); pg.wait_for_url("**/upload"); pg.set_input_files("[aria-label='Bill file']", files=[{"name":"scan.png","mimeType":"image/png","buffer":png}]); pg.click("button:has-text('Read bill')")
+        pg.wait_for_selector("[aria-label='Bill quantity']", timeout=120000); ok("scanned image read with free OCR (runs in the browser): 2,010 kWh found", pg.input_value("[aria-label='Bill quantity']")=="2010" and pg.input_value("[aria-label='Bill type']")=="electricity")
         nav(pg,"New record"); pg.wait_for_selector("[aria-label=Quantity]"); pg.fill("[aria-label=Quantity]","1000"); pg.fill("[aria-label='Asset reference']","BOILER-1"); pg.fill("[aria-label=Month]","2025-03")
         pg.wait_for_selector("[aria-label='Calculation preview']:has-text('2.700 tCO2e')"); ok("live preview 2.700 tCO2e, factor version and illustrative flag", "ILLUSTRATIVE FACTOR" in pg.inner_text("[aria-label='Calculation preview']") and "v1" in pg.inner_text("[aria-label='Calculation preview']"))
         pg.fill("[aria-label=Quantity]","-5"); pg.wait_for_selector("[aria-label='Calculation preview']:has-text('Enter a quantity')"); pg.fill("[aria-label=Quantity]","1000"); pg.wait_for_selector("[aria-label='Calculation preview']:has-text('2.700 tCO2e')")
@@ -72,7 +96,7 @@ with sync_playwright() as p:
         pg.click("button:has-text('Choose frameworks')"); pg.click("[aria-label='Report GRI']"); pg.wait_for_selector("text=GRI Standards: "); m=pg.inner_text("main")
         ok("GRI disclosures listed with status and no compliance claim", "305-1" in m and "Missing" in m and "not a statement that the report complies" in m)
         row=pg.locator("tr", has_text="Reduction of GHG emissions"); row.get_by_role("button", name="Write answer").click(); pg.fill("[aria-label='Answer 305-5']","LED retrofit (UI test)"); pg.click("button:has-text('Save and mark ready')")
-        pg.wait_for_selector("text=Answer saved and marked ready"); settle(pg); ok("written answer saved and the disclosure turns complete", "Complete" in pg.locator("tr", has_text="Reduction of GHG emissions").first.inner_text() and "LED retrofit (UI test)" in pg.inner_text("main"))
+        pg.wait_for_selector("text=Answer saved and marked ready"); settle(pg); pg.wait_for_selector("tr:has-text('Reduction of GHG emissions'):has-text('Complete')"); ok("written answer saved and the disclosure turns complete", "Complete" in pg.locator("tr", has_text="Reduction of GHG emissions").first.inner_text() and "LED retrofit (UI test)" in pg.inner_text("main"))
         with pg.expect_download() as dl: pg.click("button:has-text('Download GRI PDF')")
         ok("draft GRI report downloads as PDF", dl.value.suggested_filename.endswith(".pdf"))
         # ---- Step 4: targets and initiatives (consultant sets a target and adds an initiative)

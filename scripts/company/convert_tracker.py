@@ -5,6 +5,14 @@ import csv, json, sys, datetime, collections
 import openpyxl
 
 src, out = sys.argv[1], sys.argv[2]
+# Links to the published source of each factor family. Checked 2026-12-18.
+SOURCE_URL = {
+  'MYenergystat': 'https://myenergystats.st.gov.my/documents/d/guest/grid-emission-factor-gef-in-malaysia-2022-2024-provisional-',
+  'Air Selangor SR2025': 'https://hydrohub.airselangor.com/content/uploads/2025/06/Air-Selangor-Sustainability-Report-110525-compressed.pdf',
+  'DEFRA': 'https://www.gov.uk/government/collections/government-conversion-factors-for-company-reporting',
+}
+# The tracker's grid factor (0.74) equals the latest published Peninsular Malaysia value, so it is cited exactly.
+GRID_PUB = 'Energy Commission (Suruhanjaya Tenaga), Grid Emission Factor (GEF) in Malaysia 2022-2024 (Provisional), published 23 Feb 2026: Peninsular Malaysia 2024 = 0.740 kgCO2e/kWh, the latest year published, used for 2025 and 2026'
 wb = openpyxl.load_workbook(src, data_only=True)
 
 # Workbook activity -> (CarbonHub scope, category, activity_type code, unit). Names compared case-insensitively.
@@ -35,7 +43,7 @@ FACILITY = {'Kuala Lumpur': 'Kuala Lumpur office'}
 report = {'factors_imported': [], 'factors_skipped': [], 'factor_notes': [], 'rows_skipped': [], 'rows_by_year': {}, 'tracker_totals_kg': {}, 'activity_notes': []}
 
 # ---- factors
-FH = ['code', 'category', 'activity_type', 'geography', 'unit', 'value', 'effective_year', 'publication_year', 'source_org', 'source_publication', 'methodology', 'is_illustrative']
+FH = ['code', 'category', 'activity_type', 'geography', 'unit', 'value', 'effective_year', 'publication_year', 'source_org', 'source_publication', 'methodology', 'is_illustrative', 'source_url']
 frows, ef_by_act = [], {}
 ws = wb['Emission_Factors']; head = [c.value for c in ws[1]]; years = [(i, int(str(h)[3:])) for i, h in enumerate(head) if str(h or '').startswith('EF_20')]
 for r in ws.iter_rows(min_row=2, values_only=True):
@@ -53,10 +61,12 @@ for r in ws.iter_rows(min_row=2, values_only=True):
         if v is None: report['factor_notes'].append(f'{efid} {act}: no {y} value'); continue
         frows.append({'code': f'ETT-{efid}', 'category': category, 'activity_type': code_type, 'geography': 'MY' if sc == 2 else '', 'unit': u, 'value': repr(float(v)) if not isinstance(v, int) else str(v),
                       'effective_year': y, 'publication_year': '', 'source_org': (source or '').strip(),
-                      'source_publication': f'Value as recorded in the client Carbon Emission Tracker ({efid}, EF_{y}); confirm against the published source table' if verified else '',
+                      'source_publication': (GRID_PUB if str(source).strip() == 'MYenergystat' and float(v) == 0.74 else f'Value as recorded in the client Carbon Emission Tracker ({efid}, EF_{y}); confirm against the published source table') if verified else '',
+                      'source_url': SOURCE_URL.get(str(source or '').strip(), ''),
                       'methodology': f'Client tracker factor; unit recorded as "{efunit}", applied as kgCO2e per {u} (tracker formula: Emissions kgCO2e = quantity x factor)' + ('; includes well-to-tank per tracker notes' if c3 in ('cat6', 'cat7') else ''),
                       'is_illustrative': 'no' if verified else 'yes'})
     ef_by_act[key] = efid; report['factors_imported'].append({'ef_id': efid, 'code': f'ETT-{efid}', 'activity': act, 'verified': verified, 'source': source})
+# (SOURCE_URL and GRID_PUB are defined at the top of the file.)
 # Scope 1 factors are imported only if activity rows use them (none do in this workbook) - listed for information.
 with open(f'{out}/factors.csv', 'w', newline='') as fh: w = csv.DictWriter(fh, FH); w.writeheader(); w.writerows(frows)
 

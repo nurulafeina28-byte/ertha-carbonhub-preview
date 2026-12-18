@@ -1,5 +1,5 @@
 // Loads the client's own Carbon Emission Tracker data (converted by scripts/company/convert_tracker.py into data/company/)
-// as a SECOND organisation, through the real API so every validation, RLS and workflow rule applies. Run after scripts/demo-data.ts.
+// as a SECOND organisation, through the real API so every validation, RLS and workflow rule applies. Runs on its own (preview) or after scripts/demo-data.ts.
 // Factors come only from the client's file (client-specific factor set, migration 0010); nothing is invented or substituted.
 // Activity rows are imported as DRAFTS: there is no evidence attached, so nothing is submitted or approved here.
 import fs from 'node:fs'; import path from 'node:path'; import { SignJWT } from 'jose';
@@ -16,6 +16,8 @@ const go = async (u: string, m: string, p: string, body?: any, raw?: Buffer) => 
 const NAME = 'Company data (Carbon Emission Tracker)';
 const { id: ORG } = await go(U.SUPER, 'POST', '/api/orgs', { name: NAME, country: 'MY', reporting_currency: 'MYR', reporting_year: 2026, boundary_approach: 'operational_control', operational_boundary: 'Kuala Lumpur office (as recorded in the Carbon Emission Tracker)', business_activities: 'Imported from the client Carbon Emission Tracker workbook' });
 await go(U.SUPER, 'POST', '/api/members', { org_id: ORG, email: 'demo2@example.invalid', role: 'consultant' });
+// The client-side sign-ins (client admin, data owner, management) work on this organisation too, so every role can see the real data.
+for (const [n, role] of [[3, 'client_admin'], [4, 'client_data_owner'], [5, 'client_management']] as const) await go(U.SUPER, 'POST', '/api/members', { org_id: ORG, email: `demo${n}@example.invalid`, role });
 await go(U.CONS, 'POST', `/api/orgs/${ORG}/facilities`, { name: 'Kuala Lumpur office', country: 'MY', grid_region: 'MY-PEN' });
 const periods: Record<string, string> = {};
 for (const y of ['2025', '2026']) periods[y] = (await go(U.CONS, 'POST', `/api/orgs/${ORG}/periods`, { label: `FY${y}`, start_date: `${y}-01-01`, end_date: `${y}-12-31` })).id;

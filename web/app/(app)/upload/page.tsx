@@ -1,0 +1,53 @@
+'use client';
+// Upload a bill: CarbonHub reads it in the browser (free PDF text reading and OCR, no AI service), suggests the figures, a person checks them,
+// and the record is saved as a DRAFT with the bill attached as evidence. It counts only after submit, review and a consultant's approval.
+import Link from 'next/link'; import { useRouter } from 'next/navigation'; import { useEffect, useRef, useState } from 'react';
+import { api, EDIT_ROLES, FUEL } from '@/lib/api'; import { useApp } from '@/components/Auth'; import { parseBill, type BillReading } from '@/lib/billparse'; import { readBillText } from '@/lib/billread';
+import { Btn, Card, Chip, Empty, Field, inp, useAsync, useFlash } from '@/components/ui';
+type Kind = 'electricity' | 'fuel' | 'water' | 'other';
+export default function Page() {
+  const { org, role } = useApp(); const r = useRouter(); const fl = useFlash(); const fileRef = useRef<HTMLInputElement>(null);
+  const [file, setFile] = useState<File | null>(null); const [step, setStep] = useState(''); const [rd, setRd] = useState<BillReading | null>(null); const [method, setMethod] = useState(''); const [text, setText] = useState(''); const [showText, setShowText] = useState(false);
+  const [k, setK] = useState<Kind>('electricity'); const [f, setF] = useState<any>({}); const looks = useAsync(() => api('GET', `/api/lookups?org=${org}`), [org]);
+  const [water, setWater] = useState<any[]>([]); useEffect(() => { api('GET', `/api/factor-options?category=scope3_cat1&org=${org}`).then(setWater).catch(() => setWater([])); }, [org]);
+  const can = EDIT_ROLES.includes(role);
+  const periodFor = (month: string) => (looks.data?.periods ?? []).find((p: any) => String(p.start_date).slice(0, 7) <= month && month <= String(p.end_date).slice(0, 7))?.id ?? '';
+  const read = () => fl.run(async () => { if (!file) throw new Error('Choose the bill file first'); if (file.size > 10 * 1024 * 1024) throw new Error('The file is larger than 10 MB');
+    setRd(null); try { const t = await readBillText(file, setStep); setText(t.text); setMethod(t.method); const p = parseBill(t.text); setRd(p);
+      const kind: Kind = p.kind === 'unknown' ? 'other' : p.kind; setK(kind); const month = p.reporting_month ?? '';
+      setF({ quantity: p.quantity ?? '', unit: p.unit ?? '', reporting_month: month, period_id: month ? periodFor(month) : '', facility_id: looks.data?.facilities?.length === 1 ? looks.data.facilities[0].id : '', asset_ref: p.account ?? '',
+        fuel_type: p.fuel_type ?? 'diesel', category: kind === 'fuel' ? 'mobile' : '', grid_region: p.grid_region ?? '', activity: water.length === 1 ? water[0].activity_type : '', description: `Bill: ${file.name}${p.supplier ? ` (${p.supplier})` : ''}` }); } finally { setStep(''); } });
+  const tag = (field: string) => rd && ((field === 'quantity' && rd.quantity !== null) || (field === 'month' && rd.reporting_month) || (field === 'account' && rd.account)) ? <Chip s="info" label="Read from bill: please check" /> : null;
+  const save = () => fl.run(async () => { if (!file) throw new Error('Choose the bill file first'); if (!(+f.quantity > 0)) throw new Error('Quantity must be greater than zero'); if (!f.period_id) throw new Error('Choose the reporting period'); if (!f.reporting_month) throw new Error('Choose the month');
+    const bill_reading = { method, file: file.name, suggested: rd ? { quantity: rd.quantity, unit: rd.unit, reporting_month: rd.reporting_month, period: rd.period, account: rd.account, amountRM: rd.amountRM, supplier: rd.supplier, confidence: rd.confidence } : null, confirmed_by_person: true };
+    let body: any = { org_id: org, period_id: f.period_id, reporting_month: f.reporting_month, quantity: Number(f.quantity), asset_ref: f.asset_ref || null, description: f.description, facility_id: f.facility_id || null };
+    if (k === 'electricity') { if (!f.facility_id) throw new Error('Choose the facility'); body = { ...body, scope: 2, category: 'electricity', unit: 'kWh', details: { ...(f.grid_region ? { grid_region: f.grid_region } : {}), bill_reading } }; }
+    else if (k === 'fuel') { if (!f.facility_id) throw new Error('Choose the facility'); body = { ...body, scope: 1, category: f.category || 'mobile', fuel_type: f.fuel_type, unit: 'L', details: { bill_reading } }; }
+    else if (k === 'water') { if (!f.activity) throw new Error('Choose the water emission factor activity'); const o = water.find((x) => x.activity_type === f.activity); body = { ...body, scope: 3, category: 'cat1', calc_method: 'activity', fuel_type: f.activity, unit: o?.unit ?? 'm3', details: { bill_reading } }; }
+    else throw new Error('For other documents, use New record and attach the file there.');
+    const res = await api('POST', '/api/records', body); await api('POST', `/api/records/${res.id}/evidence?name=${encodeURIComponent(file.name)}`, undefined, await file.arrayBuffer()); r.push('/records/' + res.id); });
+  if (!can) return <Card><Empty>Your role can view data but not add records.</Empty></Card>;
+  const S = (label: string, v: any, set: (x: string) => void, opts: [string, string][], blank?: string) => <select aria-label={label} className={inp} value={v ?? ''} onChange={(e) => set(e.target.value)}>{blank !== undefined && <option value="">{blank}</option>}{opts.map(([a, b]) => <option key={a} value={a}>{b}</option>)}</select>;
+  return <><h1 className="mb-1 text-xl font-semibold">Upload a bill</h1>
+    <p className="mb-3 text-xs text-sage">Upload an electricity bill (TNB, SESB, Sarawak Energy), a water bill or a fuel receipt as a PDF or photo. CarbonHub reads it inside your browser with free, built-in reading (no AI service; the file is not sent anywhere for reading), fills in the figures it finds, and you check them. The record is saved as a <b>draft</b> with the bill attached. It counts in the inventory only after it is submitted and a consultant approves it.</p>{fl.node}
+    <Card title="1. Choose the bill"><div className="flex flex-wrap items-center gap-2"><input ref={fileRef} aria-label="Bill file" type="file" accept=".pdf,.png,.jpg,.jpeg" onChange={(e) => { setFile(e.target.files?.[0] ?? null); setRd(null); }} />
+      <Btn kind="primary" onClick={read} disabled={!file || !!step}>{step ? 'Reading…' : 'Read bill'}</Btn></div>{step && <p role="status" className="mt-2 text-xs text-sage">{step}</p>}</Card>
+    {rd && <Card title="2. Check the figures">
+      <div className="mb-3 flex flex-wrap items-center gap-2 text-xs"><span>Read with: {method}.</span><Chip s={rd.confidence === 'high' ? 'approved' : rd.confidence === 'medium' ? 'warning' : 'rejected'} label={`Reading confidence: ${rd.confidence}`} />{rd.supplier && <span>Supplier: {rd.supplier}</span>}{rd.amountRM !== null && <span>Amount on bill: RM {rd.amountRM.toFixed(2)}</span>}{rd.period && <span>Billing period: {rd.period.from} to {rd.period.to}</span>}</div>
+      {!!rd.notes.length && <ul className="mb-3 list-disc pl-5 text-xs text-amber-800">{rd.notes.map((n, i) => <li key={i}>{n}</li>)}</ul>}
+      <div className="grid gap-3" style={{ gridTemplateColumns: 'repeat(auto-fit,minmax(200px,1fr))' }}>
+        <Field label="What is this bill?">{S('Bill type', k, (v) => setK(v as Kind), [['electricity', 'Electricity (Scope 2)'], ['fuel', 'Fuel (Scope 1)'], ['water', 'Water supply (Scope 3, category 1)'], ['other', 'Something else']])}</Field>
+        {k === 'fuel' && <><Field label="Fuel used in">{S('Fuel use', f.category, (v) => setF({ ...f, category: v }), [['mobile', 'Vehicles (mobile combustion)'], ['stationary', 'Generators, boilers (stationary)']])}</Field><Field label="Fuel">{S('Fuel type', f.fuel_type, (v) => setF({ ...f, fuel_type: v }), FUEL.mobile.map((x) => [x[0], x[1]]))}</Field></>}
+        {k === 'water' && <Field label="Water emission factor">{S('Water activity', f.activity, (v) => setF({ ...f, activity: v }), water.map((x: any) => [x.activity_type, `${x.activity_type} (${x.unit})`]), water.length ? 'Choose…' : 'No water factor in the library')}</Field>}
+        <Field label="Quantity">{tag('quantity')}<input aria-label="Bill quantity" type="number" min="0" step="any" className={inp} value={f.quantity ?? ''} onChange={(e) => setF({ ...f, quantity: e.target.value })} /></Field>
+        <Field label="Unit"><input aria-label="Bill unit" className={inp} value={k === 'electricity' ? 'kWh' : k === 'fuel' ? 'L' : k === 'water' ? (water.find((x: any) => x.activity_type === f.activity)?.unit ?? 'm3') : f.unit} readOnly /></Field>
+        <Field label="Month">{tag('month')}<input aria-label="Bill month" type="month" className={inp} value={f.reporting_month ?? ''} onChange={(e) => setF({ ...f, reporting_month: e.target.value, period_id: periodFor(e.target.value) || f.period_id })} /></Field>
+        <Field label="Reporting period">{S('Bill period', f.period_id, (v) => setF({ ...f, period_id: v }), (looks.data?.periods ?? []).map((p: any) => [p.id, p.label]), 'Choose…')}</Field>
+        <Field label="Facility">{S('Bill facility', f.facility_id, (v) => setF({ ...f, facility_id: v }), (looks.data?.facilities ?? []).map((x: any) => [x.id, x.name]), k === 'water' ? 'Whole organisation' : 'Choose…')}</Field>
+        <Field label="Account or reference">{tag('account')}<input aria-label="Bill account" className={inp} value={f.asset_ref ?? ''} onChange={(e) => setF({ ...f, asset_ref: e.target.value })} /></Field>
+        <Field label="Description"><input aria-label="Bill description" className={inp} value={f.description ?? ''} onChange={(e) => setF({ ...f, description: e.target.value })} /></Field></div>
+      {rd.candidates.length > 1 && <div className="mt-3 text-xs"><span className="font-medium">Other figures found on the bill (click to use):</span> {rd.candidates.slice(1).map((c, i) => <button key={i} type="button" className="ml-2 underline text-forest" title={c.line} onClick={() => setF({ ...f, quantity: c.value })}>{c.value} {c.unit}</button>)}</div>}
+      <div className="mt-3 flex flex-wrap items-center gap-2"><Btn kind="primary" onClick={save}>Save as draft with the bill attached</Btn><button type="button" className="text-xs underline text-sage" onClick={() => setShowText(!showText)}>{showText ? 'Hide' : 'Show'} the text that was read</button></div>
+      {showText && <pre className="mt-2 max-h-64 overflow-auto rounded bg-mist p-2 text-xs whitespace-pre-wrap">{text || '(no text)'}</pre>}
+      <p className="mt-2 text-xs text-sage">After saving you go to the record, where you can submit it for review. You can also <Link className="text-forest underline" href="/records/new">enter a record by hand</Link>.</p></Card>}</>;
+}

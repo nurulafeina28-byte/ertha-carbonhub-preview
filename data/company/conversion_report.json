@@ -184,6 +184,8 @@
   }
  ],
  "factor_notes": [
+  "EF004 Water Consumption 2025: Air Selangor supplier-specific intensity 0.5183 kgCO2e/m3 (SR2025 p.140), confirmed by client",
+  "EF004 Water Consumption 2026: Air Selangor supplier-specific intensity 0.5183 kgCO2e/m3 (SR2025 p.140), confirmed by client",
   "EF005 Domestic Waste (Landfill): 2026 value matches DESNZ 2026 (Waste disposal: Household residual waste, landfill 497.28993 kgCO2e/tonne / 1000)",
   "EF006 Metal: Mixed Cans: 2026 value matches DESNZ 2026 (Waste disposal: Metal: mixed cans, closed-loop recycling 4.65358 kgCO2e/tonne / 1000)",
   "EF007 Paper and board: board: 2026 value matches DESNZ 2026 (Waste disposal: Paper and board: board, closed-loop recycling 4.65358 kgCO2e/tonne / 1000)",

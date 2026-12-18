@@ -96,6 +96,15 @@ for r in ws.iter_rows(min_row=2, values_only=True):
                 row['publication_year'] = '2026'
                 row['methodology'] = f'Checked 2026-12-18 against DESNZ 2026 full set v1: {d[1]} = {d[0]}' + (f'. Covers CO2 only plus well-to-tank; the published full CO2e (CO2+CH4+N2O) plus well-to-tank would be {d[2]}' if d[2] else '')
                 report['factor_notes'].append(f'{efid} {act}: 2026 value matches DESNZ 2026 ({d[1]})' + (f'; full CO2e + WTT would be {d[2]}' if d[2] else ''))
+        if code_type == 'water_supply_air_selangor':
+            # Confirmed by the client 2026-12-18: supplier-specific intensity, not a national water factor. Value unchanged (0.5183).
+            row = frows[-1]
+            if abs(float(v) - 0.5183) > 1e-12: raise SystemExit(f'{efid} {act} {y} value {v} differs from the confirmed Air Selangor intensity 0.5183: review before importing')
+            row.update({'source_org': 'Pengurusan Air Selangor Sdn Bhd', 'publication_year': '2025',
+                        'source_publication': 'Air Selangor Sustainability Report 2025, page 140, Performance Data: carbon emissions intensity per m3 of billed treated water (supplier-specific water supply emissions intensity; coverage Selangor, Kuala Lumpur and Putrajaya; reference year 2025)',
+                        'methodology': ('Supplier-specific water supply emissions intensity calculated by Air Selangor from its 2025 Scope 1 and Scope 2 emissions per m3 of billed treated water. Not a national (Malaysia) water emission factor and not published by the Energy Commission. Coverage: Selangor, Kuala Lumpur and Putrajaya. Reference year 2025'
+                                        + ('.' if y == 2025 else '; latest available value, applied to 2026 until Air Selangor publishes a 2026 figure.'))})
+            report['factor_notes'].append(f'{efid} {act} {y}: Air Selangor supplier-specific intensity 0.5183 kgCO2e/m3 (SR2025 p.140), confirmed by client')
     ef_by_act[key] = efid; report['factors_imported'].append({'ef_id': efid, 'code': f'ETT-{efid}', 'activity': act, 'verified': verified, 'source': source})
 # (SOURCE_URL and GRID_PUB are defined at the top of the file.)
 # Scope 1 factors are imported only if activity rows use them (none do in this workbook) - listed for information.

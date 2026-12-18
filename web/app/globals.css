@@ -1,4 +1,5 @@
 @import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
 
 /* Ertha Sphere design tokens (2026-12-18 "clean" redesign, after the client's sample design):
    white page, soft grey rounded panels, one bright blue accent, Poppins.
@@ -16,21 +17,54 @@
   --color-leaf: #1f8a5b;
   --color-amber: #b26a00;
   --color-danger: #b42318;
+  --color-surface: #ffffff;
+  --color-page: #ffffff;
+  --color-soft: #f6f7fb;
   --font-sans: "Poppins", "Segoe UI", ui-sans-serif, system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
   --shadow-card: none;
 }
 
+/* Display settings (chosen by each person, saved in their browser): text size scales the whole page because sizes are in rem. */
+html { font-size: 15px; }
+html[data-text="small"] { font-size: 13.5px; }
+html[data-text="large"] { font-size: 17px; }
+
+/* Night screen: the same tokens with dark values, so every page follows. Status colours are softened to suit a dark background. */
+html.dark {
+  color-scheme: dark;
+  --color-forest: #3b8cff;
+  --color-forest-dark: #2b7af0;
+  --color-navy: #f3f4f6;
+  --color-charcoal: #e5e7eb;
+  --color-sage: #9aa3b2;
+  --color-mist: #1a212b;
+  --color-tint: #16294a;
+  --color-line: #313a47;
+  --color-surface: #232b37;
+  --color-page: #10151c;
+  --color-soft: #161c25;
+  --color-amber: #f0b44c;
+  --color-danger: #ff8a80;
+  --color-leaf: #5fd39a;
+  --color-emerald-50: rgb(16 185 129 / 0.14); --color-emerald-200: rgb(16 185 129 / 0.35); --color-emerald-700: #5fd39a; --color-emerald-800: #7ee2b0; --color-emerald-900: #a7f0cb;
+  --color-red-50: rgb(239 68 68 / 0.14); --color-red-200: rgb(239 68 68 / 0.35); --color-red-800: #fca5a5; --color-red-900: #fecaca;
+  --color-amber-50: rgb(245 158 11 / 0.14); --color-amber-200: rgb(245 158 11 / 0.35); --color-amber-800: #fcd34d; --color-amber-900: #fde68a; --color-amber-950: #fef3c7;
+  --color-yellow-50: rgb(234 179 8 / 0.14); --color-yellow-100: rgb(234 179 8 / 0.2); --color-yellow-800: #fde047; --color-yellow-900: #fef08a;
+  --color-blue-50: rgb(59 130 246 / 0.16); --color-blue-100: rgb(59 130 246 / 0.22); --color-blue-800: #93c5fd; --color-blue-900: #bfdbfe;
+  --color-slate-100: #2a3340; --color-slate-200: #333d4b; --color-slate-700: #cbd5e1;
+}
+
 body {
-  background: #ffffff;
+  background: var(--color-page);
   color: var(--color-charcoal);
-  font-size: 14px;
+  font-size: 0.875rem;
   -webkit-font-smoothing: antialiased;
 }
 
 /* Page titles: large and bold, like the sample. Unlayered, so it wins over the older size utilities on each h1. */
 main h1 {
-  font-size: 2rem;
-  line-height: 2.5rem;
+  font-size: 1.75rem;
+  line-height: 2.25rem;
   font-weight: 600;
   color: var(--color-navy);
   letter-spacing: -0.02em;
@@ -38,15 +72,15 @@ main h1 {
 main h1 + p { color: var(--color-sage); }
 
 /* Tables sit on white inside the grey panels. */
-main table { background: #fff; }
+main table { background: var(--color-surface); }
 main table thead th {
-  background: #fff;
+  background: var(--color-surface);
   letter-spacing: 0.02em;
-  font-size: 11px;
+  font-size: 0.6875rem;
   font-weight: 500;
   color: var(--color-sage);
 }
-main table tbody tr:hover td { background: #f7faff; }
+main table tbody tr:hover td { background: var(--color-tint); }
 
 main a.underline, main button.underline { text-underline-offset: 3px; }
 
@@ -58,9 +92,9 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--color-forest);
 .glow-blue { background: radial-gradient(closest-side, rgba(0, 113, 227, 0.55), rgba(90, 169, 255, 0.25) 55%, rgba(255, 255, 255, 0) 100%); filter: blur(8px); }
 
 /* File pickers (bill upload, evidence, imports): a white pill button instead of the plain browser control. */
-input[type="file"] { font-size: 13px; color: var(--color-sage); }
+input[type="file"] { font-size: 0.8125rem; color: var(--color-sage); }
 input[type="file"]::file-selector-button {
-  margin-right: 12px; border: 1px solid var(--color-forest); border-radius: 9999px; background: #fff;
+  margin-right: 12px; border: 1px solid var(--color-forest); border-radius: 9999px; background: var(--color-surface);
   padding: 8px 18px; font: inherit; font-weight: 500; color: var(--color-forest); cursor: pointer;
 }
 input[type="file"]::file-selector-button:hover { background: var(--color-tint); }

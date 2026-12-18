@@ -72,6 +72,20 @@ async function recordRows(c: C, org: string, f: Filters = {}, id?: string) {
   }
   return rows;
 }
+// One review step on one record (start, approve, clarify, reject). Used by the record page and by bulk review, so both follow exactly the same rules:
+// the calculation is fixed when review starts, approval is refused while the record has data quality errors, and review_action() in the database
+// enforces permissions, segregation of duties, closed periods and the audit trail.
+const friendly = (e: any) => { if (e instanceof HttpErr || e?.code || (e instanceof Error && !(e instanceof TypeError) && !(e instanceof RangeError))) return String(e.message); console.error(e); return 'Internal error'; };
+async function reviewOne(c: C, rid: string, action: string, note?: string | null) {
+      if (action === 'start') { const rec = (await c.query('select * from activity_records where id=$1', [rid])).rows[0]; if (!rec) throw new HttpErr(404, 'Not found');
+        if (Number(rec.scope) !== 0) {
+        const out = await calcFor(c, { ...rec, month: rec.reporting_month, quantity: Number(rec.quantity), distance_km: rec.distance_km != null ? Number(rec.distance_km) : null });
+        await c.query('update activity_records set factor_version_id=$2 where id=$1', [rid, out.versionId]);
+        await c.query(`insert into calculation_results(record_id, org_id, kgco2e, kgco2e_market, trace, factor_version_id, quantity, unit, inputs_md5) select r.id, r.org_id, $2, $3, $4, $5, r.quantity, r.unit, record_inputs_md5(r) from activity_records r where r.id = $1`,
+          [rid, out.emissions.kgCO2e, out.emissions.market?.kgCO2e ?? null, JSON.stringify(out.emissions), out.versionId]); } }
+      if (action === 'approve') { const rec = (await c.query('select org_id from activity_records where id=$1', [rid])).rows[0]; if (!rec) throw new HttpErr(404, 'Not found');
+        const q = (await recordRows(c, rec.org_id, {}, rid))[0]?.quality; const errs = q?.flags.filter((f: any) => f.severity === 'error'); if (errs?.length) throw new HttpErr(400, `Cannot approve: ${errs.map((e: any) => e.message).join(' ')}`); }
+  await c.query('select review_action($1,$2,$3)', [rid, action, note ?? null]); }
 async function readBody(req: http.IncomingMessage, max = 10 * 1024 * 1024) { const ch: Buffer[] = []; let n = 0; for await (const x of req) { n += x.length; if (n > max) throw new HttpErr(413, 'Request too large'); ch.push(x); } return Buffer.concat(ch); }
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/; const ROLES = ['client_admin', 'client_data_owner', 'client_management', 'consultant'];
 type Out = { code?: number; body?: any; raw?: { type: string; data: Buffer; name: string } };
@@ -101,6 +115,26 @@ async function route(req: http.IncomingMessage, url: URL, id: Identity, token: s
       const r = await c.query(`update activity_records set facility_id=$2, department_id=$3, category=$4, fuel_type=$5, asset_ref=$6, description=$7, reporting_month=$8, quantity=$9, unit=$10, distance_km=$11, remarks=$12, calc_method=$13, details=$14 where id=$1 and status in ('draft','clarification_required','rejected')`,
         [x[1], i.facility_id, i.department_id, i.category, i.fuel_type, i.asset_ref, i.description, i.month, i.quantity, i.unit, i.distance_km, i.remarks, i.calc_method, i.details ? JSON.stringify(i.details) : null]);
       if (!r.rowCount) throw new HttpErr(403, 'This record cannot be edited in its current status'); return { body: { ok: true } }; }
+    // Bulk actions: each record is handled on its own (savepoint), with the same rules as one at a time; one failure never blocks the others.
+    if (m === 'POST' && ['/api/records/bulk/submit', '/api/records/bulk/review', '/api/records/bulk/evidence'].includes(p)) { const b = await json();
+      const ids: string[] = Array.isArray(b.ids) ? [...new Set(b.ids.map(String))] as string[] : []; if (!ids.length) throw new HttpErr(400, 'Choose at least one record'); if (ids.length > 1000) throw new HttpErr(400, 'At most 1,000 records at a time');
+      if (ids.some((v) => !UUID.test(v))) throw new HttpErr(400, 'Invalid record id'); const recs = (await c.query('select id, org_id, status from activity_records where id = any($1::uuid[])', [ids])).rows;
+      if (new Set(recs.map((r) => r.org_id)).size > 1) throw new HttpErr(400, 'All records must belong to the same organisation');
+      let doc: any = null; if (p.endsWith('/evidence')) { if (!UUID.test(String(b.document_id ?? ''))) throw new HttpErr(400, 'document_id is required');
+        doc = (await c.query('select org_id, record_id, file_name, content_type, size_bytes, sha256, storage_path from supporting_documents where id=$1 and removed_at is null', [b.document_id])).rows[0]; if (!doc) throw new HttpErr(404, 'Evidence file not found');
+        if (recs.some((r) => r.org_id !== doc.org_id)) throw new HttpErr(400, 'The evidence file belongs to another organisation'); }
+      const action = String(b.action ?? ''); if (p.endsWith('/review') && !['approve', 'clarify', 'reject'].includes(action)) throw new HttpErr(400, 'action must be approve, clarify or reject');
+      const results: any[] = [];
+      for (const rid of ids) { const rec = recs.find((r) => r.id === rid); if (!rec) { results.push({ id: rid, ok: false, error: 'Not found' }); continue; }
+        await c.query('savepoint b');
+        try {
+          if (p.endsWith('/submit')) { const r = await c.query(`update activity_records set status='submitted' where id=$1 and status in ('draft','clarification_required','rejected')`, [rid]); if (!r.rowCount) throw new Error(`Cannot submit a record that is ${String(rec.status).replace(/_/g, ' ')}`); }
+          else if (p.endsWith('/review')) { if (!['submitted', 'under_review'].includes(rec.status)) throw new Error(rec.status === 'clarification_required' ? 'Waiting for the client to answer the clarification' : `Only submitted records can be reviewed (this one is ${String(rec.status).replace(/_/g, ' ')})`); if (rec.status === 'submitted') await reviewOne(c, rid, 'start', null); await reviewOne(c, rid, action, b.note ?? null); }
+          else { if (rid === doc.record_id) throw new Error('This file is already attached to this record');
+            await c.query('insert into supporting_documents(id, org_id, record_id, file_name, content_type, size_bytes, sha256, storage_path) values ($1,$2,$3,$4,$5,$6,$7,$8)', [crypto.randomUUID(), doc.org_id, rid, doc.file_name, doc.content_type, doc.size_bytes, doc.sha256, doc.storage_path]); }
+          await c.query('release savepoint b'); results.push({ id: rid, ok: true });
+        } catch (e: any) { await c.query('rollback to savepoint b'); results.push({ id: rid, ok: false, error: friendly(e) }); } }
+      return { body: { done: results.filter((r) => r.ok).length, failed: results.filter((r) => !r.ok).length, results } }; }
     if ((x = p.match(/^\/api\/records\/([0-9a-f-]{36})\/submit$/)) && m === 'POST') { const r = await c.query(`update activity_records set status='submitted' where id=$1 and status in ('draft','clarification_required','rejected')`, [x[1]]); if (!r.rowCount) throw new HttpErr(403, 'Cannot submit this record'); return { body: { ok: true } }; }
     if ((x = p.match(/^\/api\/records\/([0-9a-f-]{36})\/evidence$/)) && m === 'POST') {
       const rec = (await c.query('select org_id from activity_records where id=$1', [x[1]])).rows[0]; if (!rec) throw new HttpErr(404, 'Not found');
@@ -111,16 +145,7 @@ async function route(req: http.IncomingMessage, url: URL, id: Identity, token: s
     if ((x = p.match(/^\/api\/evidence\/([0-9a-f-]{36})$/)) && m === 'GET') { const r = (await c.query('select file_name, storage_path, content_type from supporting_documents where id=$1', [x[1]])).rows[0]; if (!r) throw new HttpErr(404, 'Not found');
       return { raw: { type: r.content_type, name: r.file_name, data: await d.storage.get(r.storage_path, token) } }; }
     if ((x = p.match(/^\/api\/evidence\/([0-9a-f-]{36})$/)) && m === 'DELETE') { const b = await json(); await c.query('select remove_document($1,$2)', [x[1], b.reason ?? '']); return { body: { ok: true } }; }
-    if ((x = p.match(/^\/api\/records\/([0-9a-f-]{36})\/review$/)) && m === 'POST') { const { action, note } = await json(); const rid = x[1];
-      if (action === 'start') { const rec = (await c.query('select * from activity_records where id=$1', [rid])).rows[0]; if (!rec) throw new HttpErr(404, 'Not found');
-        if (Number(rec.scope) !== 0) {
-        const out = await calcFor(c, { ...rec, month: rec.reporting_month, quantity: Number(rec.quantity), distance_km: rec.distance_km != null ? Number(rec.distance_km) : null });
-        await c.query('update activity_records set factor_version_id=$2 where id=$1', [rid, out.versionId]);
-        await c.query(`insert into calculation_results(record_id, org_id, kgco2e, kgco2e_market, trace, factor_version_id, quantity, unit, inputs_md5) select r.id, r.org_id, $2, $3, $4, $5, r.quantity, r.unit, record_inputs_md5(r) from activity_records r where r.id = $1`,
-          [rid, out.emissions.kgCO2e, out.emissions.market?.kgCO2e ?? null, JSON.stringify(out.emissions), out.versionId]); } }
-      if (action === 'approve') { const rec = (await c.query('select org_id from activity_records where id=$1', [rid])).rows[0]; if (!rec) throw new HttpErr(404, 'Not found');
-        const q = (await recordRows(c, rec.org_id, {}, rid))[0]?.quality; const errs = q?.flags.filter((f: any) => f.severity === 'error'); if (errs?.length) throw new HttpErr(400, `Cannot approve: ${errs.map((e: any) => e.message).join(' ')}`); }
-      await c.query('select review_action($1,$2,$3)', [rid, action, note ?? null]); return { body: { ok: true } }; }
+    if ((x = p.match(/^\/api\/records\/([0-9a-f-]{36})\/review$/)) && m === 'POST') { const { action, note } = await json(); await reviewOne(c, x[1], action, note); return { body: { ok: true } }; }
     if ((x = p.match(/^\/api\/records\/([0-9a-f-]{36})\/reopen$/)) && m === 'POST') { const b = await json(); await c.query('select reopen_record($1,$2)', [x[1], b.reason ?? '']); return { body: { ok: true } }; }
     if ((x = p.match(/^\/api\/records\/([0-9a-f-]{36})\/respond$/)) && m === 'POST') { const b = await json(); const rec = (await c.query('select org_id, status from activity_records where id=$1', [x[1]])).rows[0]; if (!rec) throw new HttpErr(404, 'Not found');
       await c.query("insert into review_comments(org_id, record_id, author, kind, body) values ($1,$2,auth.uid(),'response',$3)", [rec.org_id, x[1], b.body ?? '']);

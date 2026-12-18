@@ -592,3 +592,41 @@ test('Overview and insights: read-only summary for the client, prompts not concl
   if (counts.d) assert.ok(i.insights.some((x: any) => x.kind === 'drafts'));
   const before = (await admin.query('select count(*)::int n from audit_logs')).rows[0].n; await call(MGMT, 'GET', `/api/insights?org=${ORG}`); assert.equal((await admin.query('select count(*)::int n from audit_logs')).rows[0].n, before, 'insights change no data');
 });
+test('bulk: one evidence file linked to many records, submit many, review many (same rules as one at a time)', async () => {
+  const mk = async (n: number) => (await call(OWNER, 'POST', '/api/records', rec3({ reporting_month: '2025-11', asset_ref: `BULK-${n}`, category: 'cat7', fuel_type: 'car_petrol', quantity: 50 + n, unit: 'pkm', details: { assumptions: 'sample' } }))).data.id as string;
+  const ids = [await mk(1), await mk(2), await mk(3), await mk(4)];
+  // one upload, linked to the other records; the file is stored once
+  const up = await call(OWNER, 'POST', `/api/records/${ids[0]}/evidence?name=claims.pdf`, undefined, Buffer.from('%PDF-1.4 bulk claims sheet')); assert.equal(up.status, 201);
+  const ev = await call(OWNER, 'POST', '/api/records/bulk/evidence', { ids: [ids[0], ids[1], ids[2]], document_id: up.data.id }); assert.equal(ev.status, 200);
+  assert.equal(ev.data.done, 2); assert.equal(ev.data.failed, 1); assert.match(ev.data.results.find((x: any) => x.id === ids[0]).error, /already attached/);
+  const paths = (await admin.query('select distinct storage_path from supporting_documents where record_id = any($1::uuid[])', [ids.slice(0, 3)])).rows; assert.equal(paths.length, 1, 'one stored file');
+  // other organisations cannot use the bulk routes on these records or this file
+  const o1 = await call(OTHER, 'POST', '/api/records/bulk/submit', { ids }); assert.equal(o1.data.done, 0);
+  const o2 = await call(OTHER, 'POST', '/api/records/bulk/evidence', { ids: [ids[3]], document_id: up.data.id }); assert.notEqual(o2.status, 200);
+  assert.equal((await call(MGMT, 'POST', '/api/records/bulk/submit', { ids })).data.done, 0, 'management cannot submit');
+  // submit many: the record without evidence is refused on its own, the others go through
+  const sub = await call(OWNER, 'POST', '/api/records/bulk/submit', { ids }); assert.equal(sub.data.done, 3); assert.equal(sub.data.failed, 1);
+  assert.ok(!sub.data.results.find((x: any) => x.id === ids[3]).ok);
+  assert.equal((await call(OWNER, 'POST', '/api/records/bulk/submit', { ids: [ids[0]] })).data.failed, 1, 'cannot submit twice');
+  // review many: the list shows what is needed; clients cannot review; reasons are required to return or reject
+  const ap = (await call(CONS, 'GET', '/api/approvals')).data; const row = ap.find((x: any) => x.id === ids[0]); assert.ok(row && row.docs === 1 && row.tCO2e > 0 && Array.isArray(row.errors) && row.ownRecord === false);
+  assert.equal((await call(OWNER, 'POST', '/api/records/bulk/review', { ids, action: 'approve' })).data.done, 0, 'data owner cannot approve');
+  const noNote = await call(CONS, 'POST', '/api/records/bulk/review', { ids: [ids[2]], action: 'clarify' }); assert.equal(noNote.data.done, 0); assert.match(noNote.data.results[0].error, /reason is required/);
+  assert.equal((await call(CONS, 'POST', '/api/records/bulk/review', { ids, action: 'publish' })).status, 400);
+  const cl = await call(CONS, 'POST', '/api/records/bulk/review', { ids: [ids[2]], action: 'clarify', note: 'Which claim form covers this trip?' }); assert.equal(cl.data.done, 1, JSON.stringify(cl.data));
+  const okr = await call(CONS, 'POST', '/api/records/bulk/review', { ids: [ids[0], ids[1], ids[2], ids[3]], action: 'approve' }); assert.equal(okr.data.done, 2); assert.equal(okr.data.failed, 2);
+  assert.match(okr.data.results.find((x: any) => x.id === ids[2]).error, /Waiting for the client/); assert.match(okr.data.results.find((x: any) => x.id === ids[3]).error, /Only submitted records/);
+  const st = (await admin.query('select id, status from activity_records where id = any($1::uuid[])', [ids])).rows; const s = (i: number) => st.find((x: any) => x.id === ids[i]).status;
+  assert.deepEqual([s(0), s(1), s(2), s(3)], ['approved', 'approved', 'clarification_required', 'draft']);
+  assert.equal((await admin.query('select count(*)::int n from calculation_results where record_id = any($1::uuid[])', [ids.slice(0, 2)])).rows[0].n, 2, 'calculation fixed at review for each record');
+  assert.ok((await admin.query("select count(*)::int n from audit_logs where row_id = any($1::uuid[]) and new_data->>'status' = 'approved'", [ids.slice(0, 2)])).rows[0].n >= 2, 'each approval is in the audit log');
+  // segregation of duties: a consultant cannot bulk-approve a record they entered
+  const own = (await call(CONS, 'POST', '/api/records', rec3({ reporting_month: '2025-11', asset_ref: 'BULK-CONS', category: 'cat7', fuel_type: 'car_petrol', quantity: 10, unit: 'pkm', details: { assumptions: 'sample' } }))).data.id;
+  await call(CONS, 'POST', `/api/records/${own}/evidence?name=c.pdf`, undefined, Buffer.from('%PDF-1.4 consultant own')); assert.equal((await call(CONS, 'POST', '/api/records/bulk/submit', { ids: [own] })).data.done, 1);
+  assert.ok((await call(CONS, 'GET', '/api/approvals')).data.find((x: any) => x.id === own).ownRecord);
+  const sod = await call(CONS, 'POST', '/api/records/bulk/review', { ids: [own], action: 'approve' }); assert.equal(sod.data.done, 0);
+  assert.equal((await admin.query('select status from activity_records where id=$1', [own])).rows[0].status, 'submitted', 'nothing changes on a refused record'); assert.match(sod.data.results[0].error, /Segregation of duties/);
+  // limits
+  assert.equal((await call(CONS, 'POST', '/api/records/bulk/review', { ids: [], action: 'approve' })).status, 400);
+  assert.equal((await call(CONS, 'POST', '/api/records/bulk/review', { ids: ['x'], action: 'approve' })).status, 400);
+});

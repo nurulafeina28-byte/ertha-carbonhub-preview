@@ -4,6 +4,7 @@ from playwright.sync_api import sync_playwright
 base = f"http://127.0.0.1:{sys.argv[1] if len(sys.argv)>1 else 3055}"; errs=[]; log=[]; S={}
 def ok(n,c): log.append(("PASS " if c else "FAIL ")+n)
 open("/tmp/invoice.pdf","wb").write(b"%PDF-1.4 demo")
+open("/tmp/bulk.csv","w").write("reporting_month,facility,department,category,fuel_type,quantity,unit,asset_ref,description,remarks,distance_km\n2025-07,Plant 2,Logistics,mobile,diesel,81,L,BULKUI-1,Truck bulk,,\n2025-08,Plant 2,Logistics,mobile,diesel,82,L,BULKUI-2,Truck bulk,,\n")
 open("/tmp/import.csv","w").write("reporting_month,facility,department,category,fuel_type,quantity,unit,asset_ref,description,remarks,distance_km\n2025-04,Plant 2,Logistics,mobile,diesel,80,L,TRK-1,Truck,,\n2025-04,Nowhere,,mobile,diesel,80,L,,,,\n")
 def text_pdf(lines):  # minimal one-page PDF with real text (SYNTHETIC bill for tests)
     esc=lambda t: t.replace("\\","\\\\").replace("(","\\(").replace(")","\\)")
@@ -172,6 +173,18 @@ with sync_playwright() as p:
         pg.set_input_files("[aria-label='Factor file']", files=[{"name":"f2.csv","mimeType":"text/csv","buffer":(H+"UI-IMP,scope1_stationary,ui_imp,,L,1.5,2025,,,\n").encode()}]); pg.click("button:has-text('Check file')"); pg.wait_for_selector("text=Nothing saved yet"); pg.click("button:has-text('Upload factors')"); pg.wait_for_selector("text=Uploaded 1 factor row(s)")
         pg.fill("[aria-label='Search factors']","UI-IMP"); pg.wait_for_selector("tbody tr:has-text('UI-IMP')"); ok("bulk factor upload: check, then upload; new factor listed as illustrative", "Illustrative" in pg.inner_text("tbody tr:has-text('UI-IMP')"))
         out(pg)
+        # ---- Many at once: data owner links one evidence file to several drafts and submits them together; consultant approves them together
+        login(pg,4); pg.wait_for_url("**/dashboard"); nav(pg,"Activity register"); pg.wait_for_selector("table"); pg.set_input_files("[aria-label='Import file']","/tmp/bulk.csv"); pg.click("button:has-text('Import as drafts')"); pg.wait_for_selector("text=Imported 2 draft record(s)")
+        settle(pg); pg.wait_for_selector("input[aria-label='Select record 2025-08 diesel']"); pg.check("input[aria-label='Select record 2025-07 diesel']"); pg.check("input[aria-label='Select record 2025-08 diesel']")
+        bar=pg.locator("[aria-label='Selected records']"); ok("selection bar counts the ticked records", "2 selected" in bar.inner_text() and "2 without evidence" in bar.inner_text())
+        bar.locator("button:has-text('Submit selected for review')").click(); pg.wait_for_selector("[role=status]:has-text('could not be done')"); ok("submitting without evidence is refused per record, with the reason", "2 could not be done" in pg.inner_text("main"))
+        pg.set_input_files("[aria-label='Evidence file for selected records']","/tmp/invoice.pdf"); bar.locator("button:has-text('Attach file to selected')").click(); pg.wait_for_selector("[role=status]:has-text('Evidence attached: 2 record(s)')"); ok("one evidence file attached to both selected records", True)
+        pg.check("input[aria-label='Select record 2025-07 diesel']"); pg.check("input[aria-label='Select record 2025-08 diesel']"); bar.locator("button:has-text('Submit selected for review')").click(); pg.wait_for_selector("[role=status]:has-text('Submitted for review: 2 record(s)')"); ok("both submitted together", "could not be done" not in pg.inner_text("[role=status]"))
+        out(pg); login(pg,2); pg.wait_for_url("**/overview"); nav(pg,"Pending approvals"); pg.wait_for_selector("input[aria-label*='2025-08 diesel']"); main=pg.inner_text("main")
+        ok("approvals list shows tCO2e, evidence and checks", "tCO2e" in main and "Evidence" in main and ("Ready" in main or "warning(s) to check" in main))
+        pg.check("input[aria-label*='2025-07 diesel']"); pg.check("input[aria-label*='2025-08 diesel']"); pg.click("[aria-label='Selected records'] >> button:has-text('Approve selected')"); pg.wait_for_selector("text=Confirm approval")
+        ok("approval asks for confirmation with the count and total", "approving 2 record(s)" in pg.inner_text("main")); pg.click("button:has-text('Confirm: approve 2')"); pg.wait_for_selector("[role=status]:has-text('Approved: 2 record(s)')")
+        settle(pg); ok("approved records leave the pending list", pg.query_selector("input[aria-label*='2025-08 diesel']") is None); out(pg)
         # ---- other client: tenant isolation in the UI
         login(pg,6); pg.wait_for_url("**/dashboard"); ok("other client sees only its own organisation", "ABC Manufacturing" not in pg.inner_text("[aria-label=Organisation]"))
         nav(pg,"Activity register"); pg.wait_for_selector("text=No records match these filters"); pg.goto(base+"/records/"+S["rec"]); pg.wait_for_selector("[role=alert]:has-text('Not found')"); ok("direct link to another organisation's record is refused", "Not found" in pg.inner_text("[role=alert]")); out(pg)

@@ -7,7 +7,7 @@ pg.types.setTypeParser(1082, (v: string) => v);
 const PROD = process.env.NODE_ENV === 'production';
 const DB_URL = process.env.DATABASE_URL ?? (PROD ? '' : 'postgres://postgres:dev@127.0.0.1/carbonhub_dev');
 if (!DB_URL) throw new Error('DATABASE_URL is required in production');
-const pool = new pg.Pool({ connectionString: DB_URL, ...(PROD ? { ssl: process.env.DATABASE_SSL_CA ? { ca: fs.readFileSync(process.env.DATABASE_SSL_CA, 'utf8'), rejectUnauthorized: true } : process.env.DATABASE_SSL_INSECURE === '1' ? { rejectUnauthorized: false } : { rejectUnauthorized: true } } : {}) });
+const pool = new pg.Pool({ connectionString: DB_URL, ...(PROD ? { ssl: process.env.DATABASE_SSL_CA_PEM ? { ca: process.env.DATABASE_SSL_CA_PEM.replace(/\\n/g, '\n'), rejectUnauthorized: true } : process.env.DATABASE_SSL_CA ? { ca: fs.readFileSync(process.env.DATABASE_SSL_CA, 'utf8'), rejectUnauthorized: true } : process.env.DATABASE_SSL_INSECURE === '1' ? { rejectUnauthorized: false } : { rejectUnauthorized: true } } : {}) });
 class HttpErr extends Error { code: number; constructor(code: number, m: string) { super(m); this.code = code; } }
 class RollbackWith extends Error { body: any; constructor(body: any) { super('rollback'); this.body = body; } }
 type C = pg.PoolClient;

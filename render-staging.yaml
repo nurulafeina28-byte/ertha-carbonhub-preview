@@ -1,0 +1,28 @@
+# Render Blueprint for Ertha Sphere on a REAL Supabase project (STAGING). Separate from the preview (render.yaml), which keeps working.
+# When you create the Blueprint, set "Blueprint Path" to render-staging.yaml. Render then asks for each secret below:
+# paste them there only, never in chat or in the repository.
+services:
+  - type: web
+    name: ertha-sphere-staging
+    runtime: node
+    plan: free
+    region: singapore
+    buildCommand: npm ci && cd web && npm ci && npm run build
+    startCommand: node deploy/staging/start.mjs
+    healthCheckPath: /login
+    autoDeploy: false
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: DATABASE_URL          # Supabase > Connect > Session pooler (IPv4). Signs in as postgres.<project-ref>, never "authenticator".
+        sync: false
+      - key: DATABASE_SSL_CA_PEM   # Supabase > Database settings > SSL configuration > Download certificate; paste the file's text.
+        sync: false
+      - key: SUPABASE_URL          # https://<project-ref>.supabase.co
+        sync: false
+      - key: SUPABASE_ANON_KEY     # the public (anon / publishable) key
+        sync: false
+      - key: SUPABASE_SERVICE_ROLE_KEY  # secret key, used only by the server to send invitations
+        sync: false
+      - key: APP_URL               # this service's address, e.g. https://ertha-sphere-staging.onrender.com
+        sync: false

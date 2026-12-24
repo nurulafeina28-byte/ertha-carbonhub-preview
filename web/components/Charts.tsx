@@ -16,12 +16,12 @@ export function LineBox({ title, data, series, xKey = 'name', empty, labels }: {
 
 const fmt = (v: any, d = 2) => (v == null || !isFinite(+v) ? '' : (+v).toLocaleString('en-GB', { maximumFractionDigits: d }));
 // Horizontal bars with the value written at the end of each bar (for breakdowns such as commuting mode or waste type).
-export function HBarBox({ title, data, unit, color = '#0071e3', empty, decimals = 2, labelWidth = 150 }: { title: string; data: { name: string; value: number; code?: string }[]; unit: string; color?: string; empty?: string; decimals?: number; labelWidth?: number }) {
+export function HBarBox({ title, data, unit, color = '#0071e3', empty, decimals = 2, labelWidth = 150, minHeight = 140 }: { title: string; data: { name: string; value: number; code?: string }[]; unit: string; color?: string; empty?: string; decimals?: number; labelWidth?: number; minHeight?: number }) {
   const rows = data.some((r) => r.value > 0) ? data.filter((r) => r.value > 0 || data.length <= 8) : [];
-  return <Card title={title}>{rows.length ? <div style={{ width: '100%', height: Math.max(140, rows.length * 38 + 30) }}><ResponsiveContainer width="100%" height="100%"><BarChart data={rows} layout="vertical" margin={{ left: 8, right: 72, top: 4, bottom: 4 }}>
+  return <Card title={title}>{rows.length ? <div style={{ width: '100%', height: Math.max(minHeight, rows.length * 38 + 30) }}><ResponsiveContainer width="100%" height="100%"><BarChart data={rows} layout="vertical" margin={{ left: 8, right: 72, top: 4, bottom: 4 }}>
     <CartesianGrid horizontal={false} stroke="var(--color-line)" /><XAxis type="number" tick={{ fontSize: '0.6875rem', fill: 'var(--color-sage)' }} tickLine={false} axisLine={false} /><YAxis type="category" dataKey="name" width={labelWidth} tick={{ fontSize: '0.75rem', fill: 'var(--color-charcoal)' }} tickLine={false} axisLine={false} interval={0} />
     <Tooltip cursor={{ fill: 'rgba(0,113,227,0.06)' }} contentStyle={TIP} labelStyle={{ color: 'var(--color-navy)' }} formatter={(v: any) => [`${fmt(v, decimals)} ${unit}`, '']} />
-    <Bar dataKey="value" fill={color} radius={[0, 8, 8, 0]} maxBarSize={22}><LabelList dataKey="value" position="right" formatter={(v: any) => `${fmt(v, decimals)} ${unit}`} style={{ fontSize: '0.6875rem', fill: 'var(--color-charcoal)' }} /></Bar></BarChart></ResponsiveContainer></div> : <Empty>{empty ?? 'No data for these filters.'}</Empty>}</Card>;
+    <Bar dataKey="value" fill={color} radius={[0, 8, 8, 0]} maxBarSize={30}><LabelList dataKey="value" position="right" formatter={(v: any) => `${fmt(v, decimals)} ${unit}`} style={{ fontSize: '0.6875rem', fill: 'var(--color-charcoal)' }} /></Bar></BarChart></ResponsiveContainer></div> : <Empty>{empty ?? 'No data for these filters.'}</Empty>}</Card>;
 }
 // Ring chart with the share of each part (for emissions by scope).
 export function DonutBox({ title, data, unit, empty }: { title: string; data: { name: string; value: number; color: string; note?: string }[]; unit: string; empty?: string }) {

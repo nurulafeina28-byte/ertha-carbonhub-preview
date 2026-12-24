@@ -52,10 +52,10 @@ export function DashboardMain({ d, all, mode, periodLabel }: { d: any; all: any;
       <BarBox title={`Yearly emissions (tCO2e, ${tag})`} data={yearly} labels="t" empty="No figures yet." />
       <div className="lg:col-span-2"><LineBox title={`Monthly emissions, ${periodLabel} (tCO2e)`} data={monthly} series={[{ key: 'value', name: 'tCO2e', color: '#0071e3' }]} labels="t" empty="No figures for these filters." /></div></div>
     <div className="mt-5 grid gap-5 [&>section]:mb-0 [&>div>section]:mb-0 [&>div>section]:h-full" style={{ gridTemplateColumns: 'repeat(auto-fit,minmax(320px,1fr))' }}>
-      <div className="lg:col-span-2"><HBarBox title={`Emissions by category (${tag})`} unit="tCO2e" labelWidth={230} data={byCat} empty="No figures for these filters." /></div>
+      <div className="lg:col-span-2"><HBarBox title={`Emissions by category (${tag})`} unit="tCO2e" labelWidth={230} minHeight={370} data={byCat} empty="No figures for these filters." /></div>
       <DonutBox title="Emissions by scope (tCO2e)" unit="tCO2e" data={[{ name: 'Scope 1, direct', value: +scopeT(1).toFixed(3), color: '#0071e3', note: s1None ? 'No data yet' : '0' }, { name: 'Scope 2, electricity (location)', value: +scopeT(2).toFixed(3), color: '#5aa9ff' }, { name: 'Scope 3, value chain', value: +scopeT(3).toFixed(3), color: '#a9d2ff' }]} /></div>
     <div className="mt-5 grid gap-5 [&>section]:mb-0 [&>div>section]:mb-0 [&>div>section]:h-full" style={{ gridTemplateColumns: 'repeat(auto-fit,minmax(320px,1fr))' }}>
-      {breakdowns.map((b, i) => <HBarBox key={b.key} title={b.title} unit={b.unit} decimals={b.decimals} color={COLORS[i % 3]} data={b.data} />)}</div>
+      {breakdowns.map((b, i) => <HBarBox key={b.key} minHeight={Math.max(...breakdowns.map((x) => x.data.length)) * 38 + 30} title={b.title} unit={b.unit} decimals={b.decimals} color={COLORS[i % 3]} data={b.data} />)}</div>
     {breakdowns.length === 0 && <p className="mt-3 text-xs text-sage">Breakdowns by activity appear here for each category that has two or more kinds of activity recorded.</p>}
     <p className={cx('mt-3 text-xs text-sage')}>Totals use Scope 2 location-based; market-based is shown separately and never added. {both ? 'Provisional figures (draft and pending) are estimates until a consultant approves them.' : 'Only approved records are counted.'}</p>
   </section>;

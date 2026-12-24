@@ -30,3 +30,19 @@ test('targets: frameworks use targets and measured initiative reductions only', 
   const i2 = evaluate({ source: 'initiatives:2' }, ctx); assert.equal(i2.status, 'complete'); assert.equal(i2.values.length, 1); assert.equal(i2.values[0].value, 12);
   assert.equal(evaluate({ source: 'initiatives:1' }, ctx).status, 'missing');
 });
+// A year that is still being filled in: months 1 to 9 approved in the later year, 12 in the base year.
+const M = (y: number, n: number, v: number) => Object.fromEntries(Array.from({ length: n }, (_, i) => [`${y}-${String(i + 1).padStart(2, '0')}`, { v, m: v }]));
+const TM = (y: number, n: number, v1: number, v2: number, waiting: Record<string, string[]> = {}): Totals => ({ ...T(v1 * n, v2 * n), months: { 1: M(y, n, v1), 2: M(y, n, v2) }, waiting });
+test('targets: a part year is compared with the same months of the base year, never with the whole year', () => {
+  const g = progress(tgt(), [P(2022), P(2023)], { p2022: TM(2022, 12, 10, 10), p2023: TM(2023, 9, 9, 9) }) as any;
+  assert.equal(g.latest.value, 162); assert.equal(g.latest.partial, true); assert.equal(g.latest.months, 'Jan to Sep'); assert.equal(g.latest.changePct, -10); assert.equal(g.latest.estimate, 216);
+  assert.equal(g.progressPct, 25, '10% lower against a 40% target, not 81% from the missing months'); assert.equal(g.onTrack, true); assert.equal(g.forecast, null); assert.match(g.notes.join(' '), /same months of FY2022 \(Jan to Sep\).*two complete years/);
+  assert.equal(g.series.find((s: any) => s.year === 2023).actual, null); assert.equal(g.series.find((s: any) => s.year === 2023).estimate, 216);
+});
+test('targets: months still waiting for approval are left out; a closed year counts as complete', () => {
+  const w = progress(tgt(), [P(2022), P(2023)], { p2022: TM(2022, 12, 10, 10), p2023: TM(2023, 12, 9, 9, { 2: ['2023-12'] }) }) as any; assert.equal(w.latest.partial, true); assert.equal(w.progressPct, 25);
+  const c = progress(tgt(), [P(2022), P(2023, { status: 'closed' })], { p2022: TM(2022, 12, 10, 10), p2023: TM(2023, 9, 9, 9) }) as any; assert.equal(c.latest.partial, false); assert.equal(c.latest.value, 162); assert.ok(c.forecast);
+  const f = progress(tgt(), [P(2022), P(2023)], { p2022: TM(2022, 12, 10, 10), p2023: TM(2023, 12, 9, 9) }) as any; assert.equal(f.latest.partial, false); assert.equal(f.progressPct, 25); assert.ok(f.forecast);
+  const n = progress(tgt(), [P(2022), P(2023)], { p2022: TM(2022, 3, 10, 10), p2023: { ...T(5, 5), months: { 1: { '2023-08': { v: 5, m: 5 } }, 2: { '2023-08': { v: 5, m: 5 } } }, waiting: {} } }) as any; assert.equal(n.progressPct, null); assert.equal(n.onTrack, null); assert.match(n.notes.join(' '), /cannot be worked out/);
+  const e = progress(tgt({ metric: 'per_employee' }), [P(2022, { employees: 10 }), P(2023, { employees: 20 })], { p2022: TM(2022, 12, 10, 10), p2023: TM(2023, 9, 10, 10) }) as any; assert.equal(e.latest.changePct, -50, 'intensity uses each year’s own employees');
+});

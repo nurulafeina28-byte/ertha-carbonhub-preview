@@ -36,7 +36,7 @@ The loader stops with an error if any total differs. Your tracker's own arithmet
 3. **Waste factors.** Mixed cans, paper board, paper mixed and plastics all have the same value (0.00468568 in 2025, 0.00465358 in 2026). In DEFRA this is normally only true for the "closed-loop/open-loop recycling" rows, so please confirm these are the recycling factors you meant.
 4. **MRT, LRT and Train** use the UK national rail factor as a stand-in. That is acceptable if it is noted as a proxy, but a Malaysian value would be better.
 5. **Flights** use one factor per km, with no difference for short or long haul or for cabin class.
-6. **Walking (EF021)** has no source, so it is marked *illustrative*. Its value is 0, so it does not change any totals.
+6. **Walking (EF021)** is 0 because walking uses no fuel or electricity. Since 2026-12-24 it cites the GHG Protocol Scope 3 guidance (Category 7, pages 92 to 93) and is no longer marked *illustrative*, so it does not trigger the placeholder-factor warning. No totals change.
 7. **DEFRA values** could not be checked against gov.uk from here. Each factor says "confirm against the published source table".
 8. **Similar flight rows** (same date and route) were kept. They probably mean several travellers. Please confirm.
 

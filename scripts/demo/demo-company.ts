@@ -77,6 +77,40 @@ for (const y of [2025, 2026]) {
     await go(U.CONS, 'POST', '/api/records/bulk/review', { ids, action: 'approve' }); counts.approved += ids.length; }
   console.log(`Sample company FY${y}: ${recs.length} records.`);
 }
+// ESG data and reporting frameworks, so those two pages have something to show. Everything here is made up and labelled SAMPLE. It goes through the same
+// evidence, submit and approval steps, and only for the months whose carbon records are approved (FY2025 and Jan-Sep 2026). Waste is added up from the
+// sample's own Scope 3 waste records, so the two pages agree. A few items are left open on purpose, to show how gaps are listed.
+const metrics: any[] = await go(U.CONS, 'GET', `/api/esg/metrics?org=${ORG}`); const byCode = Object.fromEntries(metrics.map((x) => [x.code, x])); let esgN = 0;
+const MONTHLY = ['WA-WITHDRAW-THIRD', 'WA-DISCHARGE', 'WS-SCHEDULED', 'WS-GENERAL', 'WS-RECYCLED', 'WS-LANDFILL', 'SA-HOURS-WORKED', 'SA-LTI', 'SA-RECORDABLE', 'SA-FATALITIES'];
+const YEARLY: Record<string, [number, number]> = { 'PE-HEADCOUNT': [85, 88], 'PE-FEMALE': [34, 37], 'PE-NEW-HIRES': [9, 11], 'PE-LEAVERS': [7, 8], 'TR-HOURS': [1190, 1408], 'DV-WOMEN-BOARD': [20, 40], 'DV-WOMEN-MGMT': [33, 36], 'GV-BOARD-INDEP': [40, 40], 'GV-ANTICORR-TRAINED': [82, 94], 'GV-CORRUPTION': [0, 0], 'CO-INVESTMENT': [18000, 25000] };
+for (const code of [...MONTHLY, ...Object.keys(YEARLY)]) await go(U.CONS, 'PUT', `/api/esg/metrics?org=${ORG}`, { metric_id: byCode[code].id, active: true });
+for (const [yi, y] of [2025, 2026].entries()) {
+  const waste: any[] = (await go(U.CONS, 'GET', `/api/records?org=${ORG}&period=${periods[String(y)]}&scope=3&category=cat5`)); const ids: string[] = [];
+  const add = async (code: string, month: string, quantity: number, what: string) => { const x = byCode[code]; ids.push((await go(U.OWNER, 'POST', '/api/records', { org_id: ORG, period_id: periods[String(y)], scope: 0, category: x.area, fuel_type: code, unit: x.unit, reporting_month: month, quantity, description: `SAMPLE: ${what}`, remarks: 'Sample data for demonstrations' })).id); };
+  for (let mo = 1; mo <= (y === 2026 ? 9 : 12); mo++) { const m = `${y}-${String(mo).padStart(2, '0')}`; const t = (f: string) => waste.filter((w) => w.fuel_type === f && String(w.reporting_month).slice(0, 7) === m).reduce((a, w) => a + w.quantity, 0) / 1000;
+    const recycled = +(t('waste_paper_board') + t('waste_plastics')).toFixed(3), landfill = +t('waste_domestic_landfill').toFixed(3), water = (y === 2026 ? 395 : 430) + ((mo * 37) % 60);
+    await add('WA-WITHDRAW-THIRD', m, water, 'Water bills, office and factory'); await add('WA-DISCHARGE', m, Math.round(water * 0.8), 'Sewerage bill'); await add('WS-SCHEDULED', m, +(0.08 + ((mo * 7) % 5) / 100).toFixed(2), 'Scheduled waste consignment notes');
+    await add('WS-GENERAL', m, +(recycled + landfill).toFixed(3), 'Total of landfill and recycling slips'); await add('WS-RECYCLED', m, recycled, 'Recycler receipts'); await add('WS-LANDFILL', m, landfill, 'Waste contractor weighbridge slips');
+    await add('SA-HOURS-WORKED', m, (y === 2026 ? 88 : 85) * 168, 'Payroll hours'); await add('SA-LTI', m, y === 2025 && mo === 6 ? 1 : 0, 'Safety committee log'); await add('SA-RECORDABLE', m, (y === 2025 && (mo === 6 || mo === 10)) || (y === 2026 && mo === 3) ? 1 : 0, 'Safety committee log'); await add('SA-FATALITIES', m, 0, 'Safety committee log'); }
+  for (const [code, v] of Object.entries(YEARLY)) await add(code, `${y}-01`, v[yi], 'Human resources and board records');
+  const doc = await go(U.OWNER, 'POST', `/api/records/${ids[0]}/evidence?name=sample-esg-evidence-${y}.pdf`, undefined, pdf(`ESG ${y}`)); await go(U.OWNER, 'POST', '/api/records/bulk/evidence', { ids: ids.slice(1), document_id: doc.id });
+  await go(U.OWNER, 'POST', '/api/records/bulk/submit', { ids }); await go(U.CONS, 'POST', '/api/records/bulk/review', { ids, action: 'approve' }); esgN += ids.length;
+}
+for (const framework of ['GRI', 'BURSA', 'IFRS', 'SEDG']) await go(U.CONS, 'PUT', `/api/frameworks?org=${ORG}`, { framework, active: true });
+const ANSWERS: Record<string, [string, 'ready' | 'draft']> = {
+  'BURSA C5(c)': ['64 employees attended health and safety training in the year, including forklift and chemical handling refreshers.', 'ready'],
+  'BURSA C7(a)': ['About 72% of purchasing spend went to suppliers based in Malaysia.', 'ready'], 'BURSA C8(a)': ['No substantiated complaints about customer privacy or loss of customer data were received.', 'ready'],
+  'IFRS S1 Governance': ['The board reviews sustainability matters twice a year. The general manager is responsible for day-to-day delivery and reports to the board.', 'ready'],
+  'IFRS S1 Risk management': ['Sustainability risks are scored with the same likelihood and impact scale as other business risks and reviewed every quarter.', 'ready'],
+  'IFRS S2 Governance': ['The board approves the climate target. The facilities manager reports progress on energy and emissions every quarter.', 'ready'],
+  'IFRS S2 Risk management': ['Flooding at the factory and rising electricity tariffs are tracked in the company risk register.', 'ready'],
+  'IFRS S2 Strategy': ['Draft: higher electricity cost is the main climate-related risk. Scenario analysis has not been done yet.', 'draft'],
+  'SEDG S1.1': ['No incidents of child labour or forced labour were identified.', 'ready'], 'SEDG G1.1': ['The board has five directors.', 'ready'], 'SEDG G2.1': ['Policies in place: code of conduct, anti-corruption, whistleblowing, and health and safety.', 'ready'],
+};
+const disc = await go(U.CONS, 'GET', `/api/frameworks/disclosures?org=${ORG}&period=${periods['2026']}`); const left = new Set(Object.keys(ANSWERS));
+for (const fw of disc.frameworks) for (const d of fw.disclosures) { const k = `${fw.framework} ${d.code}`; const a = ANSWERS[k]; if (!a) continue; left.delete(k); await go(U.CONS, 'PUT', `/api/frameworks/responses?org=${ORG}`, { period_id: periods['2026'], disclosure_id: d.id, response: `SAMPLE: ${a[0]}`, status: a[1] }); }
+if (left.size) throw new Error(`Sample answers without a disclosure: ${[...left].join(', ')}`);
+console.log(`Sample company ESG: ${esgN} approved entries, 4 frameworks, ${Object.keys(ANSWERS).length} written answers.`);
 // A reduction target and two initiatives, so the Targets page has something to show.
 const t = await go(U.CONS, 'POST', `/api/targets?org=${ORG}`, { name: 'Cut Scope 1 and 2 by 30% by 2030 (sample)', scopes: '1+2', base_period_id: periods['2025'], target_year: 2030, reduction_pct: 30, description: 'SAMPLE target for demonstrations.' });
 await go(U.CONS, 'POST', `/api/initiatives?org=${ORG}`, { target_id: t.id, name: 'LED lighting retrofit, factory (sample)', category: 'energy_efficiency', scope: 2, owner: 'Facilities manager', status: 'in_progress', start_date: '2026-03-01', capex: 45000, annual_cost_saving: 18000, expected_reduction_t: 12 });

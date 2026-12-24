@@ -16,3 +16,8 @@ test('insights: hotspot and workflow prompts', () => {
   const now = Date.parse('2026-01-31T00:00:00Z'); const w = workflow([{ status: 'submitted', submitted_at: '2026-01-01T00:00:00Z' }, { status: 'submitted', submitted_at: '2026-01-30T00:00:00Z' }, { status: 'draft' }, { status: 'clarification_required' }], now);
   assert.deepEqual(w.map((x) => x.kind), ['review_backlog', 'clarification', 'drafts']); assert.match(w[0].title, /^1 record/);
 });
+test('insights: an unfinished year is compared over the same months only', () => {
+  const v = (n: number, x: number) => ({ closed: false, v: Object.fromEntries(Array.from({ length: n }, (_, i) => [i, x])) });
+  const a = { label: 'FY2025', start: '2025-01-01', byKey: { 'Scope 1': 120, 'Scope 2': 120 }, bySide: { 'Scope 1': v(12, 10), 'Scope 2': v(12, 10) } }, b = { label: 'FY2026', start: '2026-01-01', byKey: { 'Scope 1': 81, 'Scope 2': 45 }, bySide: { 'Scope 1': v(9, 9), 'Scope 2': v(9, 5) } };
+  const ch = periodChanges([a, b]); assert.equal(ch.length, 1, 'Scope 1 fell 10% over the same months, not 32%'); assert.match(ch[0].title, /Scope 2: down 50% from FY2025 to FY2026 \(same months: Jan to Sep\)/);
+});

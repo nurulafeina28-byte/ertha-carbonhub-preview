@@ -96,6 +96,12 @@ for r in ws.iter_rows(min_row=2, values_only=True):
                 row['publication_year'] = '2026'
                 row['methodology'] = f'Checked 2026-12-18 against DESNZ 2026 full set v1: {d[1]} = {d[0]}' + (f'. Covers CO2 only plus well-to-tank; the published full CO2e (CO2+CH4+N2O) plus well-to-tank would be {d[2]}' if d[2] else '')
                 report['factor_notes'].append(f'{efid} {act}: 2026 value matches DESNZ 2026 ({d[1]})' + (f'; full CO2e + WTT would be {d[2]}' if d[2] else ''))
+        if code_type == 'commute_walk':
+            # Walking is truly zero, not a placeholder: no fuel or electricity is used. The tracker gives no source, so the GHG Protocol guidance is cited.
+            if float(v) != 0: raise SystemExit(f'{efid} {act} {y} value {v} is not zero: review before importing')
+            frows[-1].update({'source_org': 'GHG Protocol', 'publication_year': '2013', 'is_illustrative': 'no', 'source_url': 'https://ghgprotocol.org/sites/default/files/2022-12/Chapter7.pdf',
+                              'source_publication': 'Technical Guidance for Calculating Scope 3 Emissions, Category 7: Employee Commuting, pages 92 to 93 (foot commuters counted at 0 kg CO2e per km)',
+                              'methodology': 'Walking burns no fuel and uses no electricity, so its commuting emissions are zero. The same zero value is in the client tracker.'})
         if code_type == 'water_supply_air_selangor':
             # Confirmed by the client 2026-12-18: supplier-specific intensity, not a national water factor. Value unchanged (0.5183).
             row = frows[-1]

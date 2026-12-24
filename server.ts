@@ -43,7 +43,7 @@ const filtersOf = (u: URL): Filters => { const g = (k: string) => u.searchParams
 function where(f: Filters, alias: string, params: any[], withStatus = true) { const w: string[] = [];
   const add = (col: string, v: any, op = '=') => { params.push(v); w.push(`${alias}.${col} ${op} $${params.length}`); };
   if (f.scope) add('scope', Number(f.scope)); if (f.period) add('period_id', f.period); if (f.facility) add('facility_id', f.facility); if (f.department) add('department_id', f.department); if (f.category) add('category', f.category);
-  if (f.fuel) add('fuel_type', f.fuel); if (withStatus && f.status) add('status', f.status, '::text ='); if (f.from) add('reporting_month', f.from, '>='); if (f.to) add('reporting_month', f.to, '<='); return w.length ? ' and ' + w.join(' and ') : ''; }
+  if (f.fuel) add('fuel_type', f.fuel); if (withStatus && f.status === 'waiting') w.push(`${alias}.status::text in ('submitted', 'under_review')`); else if (withStatus && f.status) add('status', f.status, '::text ='); if (f.from) add('reporting_month', f.from, '>='); if (f.to) add('reporting_month', f.to, '<='); return w.length ? ' and ' + w.join(' and ') : ''; }
 async function nameMap(c: C): Promise<Record<string, string>> { return Object.fromEntries((await c.query('select id, coalesce(full_name, email) n from profiles')).rows.map((r) => [r.id, r.n])); }
 async function recordRows(c: C, org: string, f: Filters = {}, id?: string) {
   const params: any[] = [org]; let idc = ''; if (id) { params.push(id); idc = ` and r.id = $${params.length}`; }

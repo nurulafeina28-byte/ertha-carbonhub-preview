@@ -1,11 +1,39 @@
 // Step 4: reduction targets and initiatives.
 // Progress uses APPROVED emissions only. The straight-line path and the forecast are calculated here, never stored, and always labelled.
 // Initiative savings are people's estimates: shown next to the target, never added to or taken from the inventory.
-export type Totals = { s1: number; s2: number; s2m: number; s3: number; approved: Record<string, number>; pending: Record<string, number> };
-export interface PeriodRow { id: string; label: string; start_date: string; employees?: any; revenue?: any }
+// months: approved tCO2e by scope and month (YYYY-MM; v = location-based, m = market-based). waiting: months that still have records to approve, by scope.
+export type Totals = { s1: number; s2: number; s2m: number; s3: number; approved: Record<string, number>; pending: Record<string, number>; months?: Record<string, Record<string, { v: number; m: number }>>; waiting?: Record<string, string[]> };
+export interface PeriodRow { id: string; label: string; start_date: string; status?: string; employees?: any; revenue?: any }
+const num = (n: number) => n.toLocaleString('en-US', { maximumFractionDigits: 1 });
 const r6 = (n: number) => Math.round(n * 1e6) / 1e6; const yearOf = (d: string) => Number(String(d).slice(0, 4));
 export const SCOPE_SETS: Record<string, number[]> = { '1': [1], '2': [2], '3': [3], '1+2': [1, 2], '1+2+3': [1, 2, 3] };
 export const METRIC_UNIT: Record<string, string> = { absolute: 'tCO2e', per_employee: 'tCO2e per employee', per_revenue: 'tCO2e per million revenue' };
+
+// Like for like: two periods are only compared as whole years when each covers the months of the other (or is closed, which means it is final).
+// Otherwise only the months that both have are compared, so a year that is still being filled in never looks like a reduction.
+// Months are counted from the start of each period, so financial years that start in any month line up.
+export interface Side { closed: boolean; v: Record<number, number> }
+export function likeForLike(a: Side, b: Side): { full: boolean; common: number[]; a: number; b: number } {
+  const A = Object.keys(a.v).map(Number), B = Object.keys(b.v).map(Number); const covers = (x: Side, y: number[]) => x.closed || y.every((k) => x.v[k] !== undefined);
+  const full = covers(a, B) && covers(b, A); const common = A.filter((k) => b.v[k] !== undefined).sort((x, y) => x - y); const sum = (s: Side, ks: number[]) => ks.reduce((t, k) => t + s.v[k], 0);
+  return { full, common, a: sum(a, full ? A : common), b: sum(b, full ? B : common) };
+}
+const mIndex = (ym: string) => Number(String(ym).slice(0, 4)) * 12 + Number(String(ym).slice(5, 7)) - 1;
+export const monthOffset = (start: string, month: string) => mIndex(month) - mIndex(start);
+const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+export function monthsLabel(start: string, offsets: number[]): string { const b = mIndex(start), out: string[] = []; const nm = (o: number) => MON[(b + o) % 12];
+  for (let i = 0; i < offsets.length;) { let j = i; while (j + 1 < offsets.length && offsets[j + 1] === offsets[j] + 1) j++; out.push(j > i ? `${nm(offsets[i])} to ${nm(offsets[j])}` : nm(offsets[i])); i = j + 1; } return out.join(', '); }
+// One scope of one period as a Side: approved months, leaving out months that still have records waiting for approval.
+function side(p: PeriodRow, e: Totals, scope: number, market: boolean): Side { const v: Record<number, number> = {}; const wait = new Set(e.waiting?.[scope] ?? []);
+  for (const [m, x] of Object.entries(e.months?.[scope] ?? {})) if (!wait.has(m)) v[monthOffset(p.start_date, m)] = market ? x.m : x.v; return { closed: p.status === 'closed', v }; }
+// The later period against the base over the covered scopes. ratio = later / base (per employee or per revenue when the target is an intensity); null when nothing can be compared.
+function against(t: any, base: PeriodRow, eb: Totals, p: PeriodRow, ep: Totals): { full: boolean; ratio: number | null; months: string; a: number; b: number } {
+  if (!eb.months || !ep.months) return { full: true, ratio: null, months: '', a: 0, b: 0 };
+  const cs = SCOPE_SETS[t.scopes].map((s) => { const mk = s === 2 && t.scope2_basis === 'market'; return likeForLike(side(base, eb, s, mk), side(p, ep, s, mk)); });
+  if (cs.every((c) => c.full)) return { full: true, ratio: null, months: '', a: 0, b: 0 };
+  const a = cs.reduce((x, c) => x + c.a, 0), b = cs.reduce((x, c) => x + c.b, 0); const labels = cs.filter((c) => !c.full).map((c) => monthsLabel(p.start_date, c.common)); const den = t.metric === 'per_employee' ? Number(base.employees) / Number(p.employees) : t.metric === 'per_revenue' ? Number(base.revenue) / Number(p.revenue) : 1;
+  const ok = cs.every((c) => c.full || c.common.length) && a > 0; return { full: false, ratio: ok ? (b / a) * den : null, months: new Set(labels).size === 1 ? labels[0] : 'each scope over its own matching months', a: r6(a), b: r6(b) };
+}
 
 // The target's measure for one period, or null when it cannot be worked out (no approved data in a covered scope, or no denominator).
 export function measure(t: { scopes: string; scope2_basis: string; metric: string }, p: PeriodRow, e: Totals | undefined): { value: number | null; missing: string[]; pending: number } {
@@ -33,19 +61,25 @@ export function progress(t: any, periods: PeriodRow[], em: Record<string, Totals
   const targetValue = r6(bm.value * (1 - Number(t.reduction_pct) / 100)); const span = t.target_year - baseYear;
   const path = (y: number) => r6(bm.value! - (bm.value! - targetValue) * Math.min(1, Math.max(0, (y - baseYear) / span)));
   const byYear = new Map<number, PeriodRow>(); for (const p of [...periods].sort((a, b) => String(a.start_date).localeCompare(String(b.start_date)))) if (yearOf(p.start_date) >= baseYear) byYear.set(yearOf(p.start_date), p);
-  const actual = [...byYear.entries()].map(([y, p]) => { const m = measure(t, p, em[p.id]); return { year: y, period: p.label, value: m.value, pending: m.pending, missing: m.missing }; });
-  const have = actual.filter((a) => a.value !== null); const latest = have[have.length - 1];
-  const progressPct = latest && latest.year > baseYear && bm.value !== targetValue ? r6(((bm.value - latest.value!) / (bm.value - targetValue)) * 100) : null;
-  const onTrack = latest && latest.year > baseYear ? latest.value! <= path(latest.year) : null;
+  const actual = [...byYear.entries()].map(([y, p]) => { const m = measure(t, p, em[p.id]); const c = m.value !== null && y > baseYear ? against(t, base, em[base.id], p, em[p.id]) : null; const partial = !!c && !c.full;
+    // level: what the target is judged on. A full year uses its own figure; a part year uses the base year moved by the change over the same months (an estimate, labelled so).
+    return { year: y, period: p.label, value: m.value, pending: m.pending, missing: m.missing, partial, c, level: !partial ? m.value : c!.ratio === null ? null : r6(bm.value! * c!.ratio) }; });
+  const have = actual.filter((a) => a.value !== null); const latest = have[have.length - 1]; const later = latest && latest.year > baseYear && latest.level !== null; const whole = have.filter((a) => !a.partial); const lastWhole = whole[whole.length - 1];
+  const progressPct = later && bm.value !== targetValue ? r6(((bm.value - latest.level!) / (bm.value - targetValue)) * 100) : null;
+  const onTrack = later ? latest.level! <= path(latest.year) : null;
+  if (latest?.partial) notes.push(latest.c!.ratio === null ? `${latest.period} has no month that is fully approved in both years yet, so progress cannot be worked out.`
+    : `${latest.period} is not a full year of approved data yet, so it is compared with the same months of ${base.label} (${latest.c!.months}): ${num(latest.c!.b)} against ${num(latest.c!.a)} tCO2e${t.metric === 'absolute' ? '' : ', then adjusted for the ' + (t.metric === 'per_employee' ? 'employee' : 'revenue') + ' numbers of each year'}. The estimated full-year level assumes the remaining months change by the same share.`);
   if (latest?.pending) notes.push(`${latest.period} still has ${latest.pending} record(s) waiting for approval; its figure is not final.`);
   for (const a of actual) if (a.value === null && a.year > baseYear) notes.push(`${a.period} is not shown: ${a.missing.join(', ')}.`);
-  const fit = linear(have.map((a) => ({ x: a.year, y: a.value! }))); const lastYear = latest?.year ?? baseYear;
-  const forecastValue = fit && t.target_year > lastYear ? r6(Math.max(0, fit(t.target_year))) : null;
-  if (!fit) notes.push('A forecast needs approved data for at least two different years.');
+  // The forecast uses whole years only: a part year would pull the trend towards zero.
+  const fit = linear(whole.map((a) => ({ x: a.year, y: a.value! }))); const lastYear = latest?.year ?? baseYear;
+  const forecastValue = fit && t.target_year > lastWhole.year ? r6(Math.max(0, fit(t.target_year))) : null;
+  if (!fit) notes.push(latest?.partial ? `A forecast needs two complete years, and ${latest.period} is not complete yet.` : 'A forecast needs approved data for at least two different years.');
   const years: number[] = []; for (let y = baseYear; y <= Math.max(t.target_year, lastYear); y++) years.push(y);
-  const series = years.map((y) => ({ year: y, actual: actual.find((a) => a.year === y)?.value ?? null, path: path(y), forecast: fit && y >= lastYear && y <= t.target_year ? (y === lastYear ? latest!.value : r6(Math.max(0, fit(y)))) : null }));
-  const gap = latest ? r6(latest.value! - targetValue) : null;
-  return { state: 'ok', unit, baseYear, basePeriod: base.label, baseValue: bm.value, targetValue, latest: latest ? { year: latest.year, period: latest.period, value: latest.value } : null, progressPct, onTrack,
+  const series = years.map((y) => { const a = actual.find((x) => x.year === y); return { year: y, actual: a && !a.partial ? a.value : null, path: path(y), estimate: latest?.partial && latest.level !== null ? (y === latest.year ? latest.level : y === lastWhole?.year ? lastWhole.value : null) : null,
+    forecast: fit && y >= lastWhole.year && y <= t.target_year ? (y === lastWhole.year ? lastWhole.value : r6(Math.max(0, fit(y)))) : null }; });
+  const gap = latest && latest.level !== null ? r6(latest.level - targetValue) : null;
+  return { state: 'ok', unit, baseYear, basePeriod: base.label, baseValue: bm.value, targetValue, latest: latest ? { year: latest.year, period: latest.period, value: latest.value, partial: latest.partial, estimate: latest.partial ? latest.level : null, months: latest.partial ? latest.c!.months : null, changePct: latest.partial && latest.c!.ratio !== null ? r6((latest.c!.ratio - 1) * 100) : null } : null, progressPct, onTrack,
     forecast: forecastValue === null ? null : { label: 'FORECAST (straight-line trend of approved years; not a measured result)', value: forecastValue, meetsTarget: forecastValue <= targetValue },
     remainingGap: gap, initiatives: { count: linked.length, expected_reduction_t: expected, label: 'ESTIMATE entered by people; not part of the inventory', coversGapPct: gap && gap > 0 && t.metric === 'absolute' ? r6(Math.min(100, (expected / gap) * 100)) : null },
     series, notes };
@@ -56,10 +90,10 @@ const ICOLS = ['target_id', 'facility_id', 'name', 'description', 'category', 's
 const nz = (v: any) => (v === '' || v === undefined ? null : v);
 
 export async function loadTotals(c: any, org: string): Promise<Record<string, Totals>> {
-  const em: Record<string, Totals> = {}; const get = (p: string) => (em[p] ??= { s1: 0, s2: 0, s2m: 0, s3: 0, approved: {}, pending: {} });
-  for (const r of (await c.query(`select period_id, scope, sum(kgco2e) kg, sum(coalesce(kgco2e_market, kgco2e)) kgm, count(*)::int n from approved_emissions where org_id=$1 and scope in (1,2,3) group by 1,2`, [org])).rows) {
-    const e = get(r.period_id); const t = Number(r.kg) / 1000; if (r.scope === 1) e.s1 += t; else if (r.scope === 2) { e.s2 += t; e.s2m += Number(r.kgm) / 1000; } else e.s3 += t; e.approved[r.scope] = (e.approved[r.scope] ?? 0) + r.n; }
-  for (const r of (await c.query(`select period_id, scope, count(*)::int n from activity_records where org_id=$1 and scope in (1,2,3) and status in ('draft','submitted','under_review','clarification_required') group by 1,2`, [org])).rows) get(r.period_id).pending[r.scope] = r.n;
+  const em: Record<string, Totals> = {}; const get = (p: string) => (em[p] ??= { s1: 0, s2: 0, s2m: 0, s3: 0, approved: {}, pending: {}, months: {}, waiting: {} });
+  for (const r of (await c.query(`select period_id, scope, to_char(reporting_month,'YYYY-MM') mon, sum(kgco2e) kg, sum(coalesce(kgco2e_market, kgco2e)) kgm, count(*)::int n from approved_emissions where org_id=$1 and scope in (1,2,3) group by 1,2,3`, [org])).rows) {
+    const e = get(r.period_id); const t = Number(r.kg) / 1000, tm = Number(r.kgm) / 1000; if (r.scope === 1) e.s1 += t; else if (r.scope === 2) { e.s2 += t; e.s2m += tm; } else e.s3 += t; e.approved[r.scope] = (e.approved[r.scope] ?? 0) + r.n; (e.months![r.scope] ??= {})[r.mon] = { v: t, m: tm }; }
+  for (const r of (await c.query(`select period_id, scope, to_char(reporting_month,'YYYY-MM') mon, count(*)::int n from activity_records where org_id=$1 and scope in (1,2,3) and status in ('draft','submitted','under_review','clarification_required') group by 1,2,3`, [org])).rows) { const e = get(r.period_id); e.pending[r.scope] = (e.pending[r.scope] ?? 0) + r.n; (e.waiting![r.scope] ??= []).push(r.mon); }
   return em;
 }
 

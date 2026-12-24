@@ -7,7 +7,7 @@
 // Year-on-year changes compare the SAME months in both years, so a year with missing or not-yet-reported months never looks like a reduction.
 import { useEffect, useState } from 'react'; import { BarBox } from './Charts'; import { cx } from './ui';
 const KEYS = ['scope1', 'scope2_location', 'scope2_market', 'scope3', 'total_location', 'total_market'] as const;
-const COL = { scope1: '#0071e3', scope2_location: '#5aa9ff', scope3: '#a9d2ff' } as const;
+const COL = { scope1: 'var(--color-s1)', scope2_location: 'var(--color-s2)', scope3: 'var(--color-s3)' } as const;
 const SER = [{ key: 'scope1', name: 'Scope 1', color: COL.scope1 }, { key: 'scope2_location', name: 'Scope 2 (location)', color: COL.scope2_location }, { key: 'scope3', name: 'Scope 3', color: COL.scope3 }];
 const r3 = (o: any) => ({ ...o, scope1: +(+o.scope1).toFixed(3), scope2_location: +(+o.scope2_location).toFixed(3), scope3: +(+o.scope3).toFixed(3) });
 const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']; const mon = (m: string) => `${MON[Number(m.slice(5, 7)) - 1]} ${m.slice(2, 4)}`;
@@ -61,6 +61,30 @@ export function ScopePerformance({ d, all, periodId, mode: mode0, compact }: { d
         {!big && <div className="mt-1 text-xs text-sage">{share(k).toFixed(1)}% of total</div>}
         <div className="mt-2 text-xs"><Change k={k} light={big} /></div></>}</div>;
   const yearLabel = periodId ? cur?.period ?? 'selected period' : 'all periods added together';
+  if (compact) {
+    // Headline cards: the total and each scope, with its share and a like-for-like change. Months not reported yet are named once, below the cards.
+    const C = ({ k }: { k: string }) => { const r: any = k === 'total_location' ? cmpTotal() : cmp(k); if (!r || r.pct === null) return <span>{cur && prev ? `No matching months in ${prev.period}` : 'No earlier year to compare'}</span>;
+      return <span title={r.note || undefined}><b className={cx('font-semibold', k === 'total_location' ? '' : r.pct > 0 ? 'text-amber' : 'text-emerald-700')}>{r.pct > 0 ? '▲' : r.pct < 0 ? '▼' : '•'} {Math.abs(r.pct).toFixed(1)}%</b> vs {prev!.period}{k !== 'total_location' && r.months ? ` (${r.months})` : ''}</span>; };
+    const gaps = SER.map((x) => ({ name: x.name.replace(' (location)', ''), r: cmp(x.key) })).filter((x) => x.r && x.r.missing.length);
+    const gapText = gaps.length ? [...new Set(gaps.flatMap((x) => x.r!.missing))].sort((a, b) => a - b).map((i) => mon(ymOf(i))).join(', ') : '';
+    const Sc = ({ label, k, color, sub, none }: { label: string; k: string; color: string; sub: string; none?: boolean }) => <div className="rounded-3xl bg-mist p-5">
+      <div className="flex items-center gap-2 text-sm text-charcoal"><span className="h-2.5 w-2.5 rounded-full" style={{ background: color }} />{label}</div>
+      {none ? <><div className="mt-2 text-[1.625rem] font-semibold leading-tight tracking-tight text-sage">No data yet</div><div className="mt-1 text-xs text-sage">{sub}</div></>
+        : <><div className="mt-2 text-[1.625rem] font-semibold leading-tight tracking-tight text-navy">{n(tot[k])} <span className="text-sm font-normal text-sage">tCO2e</span></div>
+          <div className="mt-3 h-1.5 w-full overflow-hidden rounded-full bg-surface" aria-hidden="true"><div className="h-full rounded-full" style={{ width: `${share(k)}%`, background: color }} /></div>
+          <div className="mt-2 flex flex-wrap justify-between gap-x-2 text-xs text-sage"><span>{share(k).toFixed(1)}% of total</span><C k={k} /></div><div className="mt-1 text-xs text-sage">{sub}</div></>}</div>;
+    return <section aria-label="Scope 1 to 3 performance" className="mb-6">
+      <h2 className="sr-only">Overall performance, Scope 1 to 3 · {yearLabel}</h2>
+      <div className="grid gap-4" style={{ gridTemplateColumns: 'repeat(auto-fit,minmax(230px,1fr))' }}>
+        <div className="rounded-3xl bg-forest p-5 text-white"><div className="text-sm text-white/85">Total, Scope 1 to 3 ({both ? 'incl. provisional' : 'approved'})</div>
+          <div className="mt-2 text-[2rem] font-semibold leading-tight tracking-tight">{n(tot.total_location)} <span className="text-sm font-normal text-white/85">tCO2e</span></div>
+          <div className="mt-3 text-xs text-white/90"><C k="total_location" /></div><div className="mt-1 text-xs text-white/75">{yearLabel} · market-based {n(tot.total_market)} tCO2e</div></div>
+        <Sc label="Scope 1, direct" k="scope1" color={COL.scope1} sub="Fuel, vehicles, refrigerants" none={s1None} />
+        <Sc label="Scope 2, purchased energy" k="scope2_location" color={COL.scope2_location} sub={`Location-based · market-based ${n(tot.scope2_market)}`} />
+        <Sc label="Scope 3, value chain" k="scope3" color={COL.scope3} sub="Travel, commuting, waste and more" /></div>
+      <p className="mt-2 text-xs text-sage">Changes compare the same months in both years{gapText ? `; ${gapText} have no data yet and are left out` : ''}, so missing data never looks like a reduction. Share of total by scope is shown by each bar.</p>
+    </section>;
+  }
   return <section aria-label="Scope 1 to 3 performance" className="mb-6 rounded-[28px] bg-mist p-6">
     <div className="mb-3 flex flex-wrap items-center justify-between gap-3"><div><h2 className="text-base font-medium text-navy">Overall performance, Scope 1 to 3 · {yearLabel}</h2><p className="text-xs text-sage">All three scopes together for the filters above. Totals use Scope 2 location-based.{!periodId && ' Choose a reporting period above to see one year.'}</p></div>
       {!mode0 && <div role="group" aria-label="Figures to show" className="inline-flex rounded-full bg-surface p-1 text-sm">{([['approved', 'Approved only'], ['all', 'Approved + provisional']] as const).map(([k, l]) =>

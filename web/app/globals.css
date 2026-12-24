@@ -22,6 +22,10 @@
   --color-soft: #f6f7fb;
   --font-sans: "Poppins", "Segoe UI", ui-sans-serif, system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
   --shadow-card: none;
+  /* Scope colours for charts (validated for colour-blind separation, light and dark): Scope 1 blue, Scope 2 aqua, Scope 3 orange. */
+  --color-s1: #0071e3;
+  --color-s2: #00b894;
+  --color-s3: #f47230;
 }
 
 /* Display settings (chosen by each person, saved in their browser): text size scales the whole page because sizes are in rem. */
@@ -46,6 +50,7 @@ html.dark {
   --color-amber: #f0b44c;
   --color-danger: #ff8a80;
   --color-leaf: #5fd39a;
+  --color-s1: #4c9bff; --color-s2: #00a888; --color-s3: #e76624;
   --color-emerald-50: rgb(16 185 129 / 0.14); --color-emerald-200: rgb(16 185 129 / 0.35); --color-emerald-700: #5fd39a; --color-emerald-800: #7ee2b0; --color-emerald-900: #a7f0cb;
   --color-red-50: rgb(239 68 68 / 0.14); --color-red-200: rgb(239 68 68 / 0.35); --color-red-800: #fca5a5; --color-red-900: #fecaca;
   --color-amber-50: rgb(245 158 11 / 0.14); --color-amber-200: rgb(245 158 11 / 0.35); --color-amber-800: #fcd34d; --color-amber-900: #fde68a; --color-amber-950: #fef3c7;

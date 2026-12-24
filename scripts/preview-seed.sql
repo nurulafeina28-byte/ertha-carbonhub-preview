@@ -1,8 +1,8 @@
 -- PREVIEW SEED: sign-in accounts and the shared emission factor library from PUBLISHED sources only. No sample companies, no placeholder factors.
 -- The company's own data and factors are loaded afterwards by scripts/company/company-data.ts. (Tests and local development still use seed-dev.sql.)
 grant usage on schema public, auth to authenticated; grant all on all tables in schema public to authenticated; grant all on all sequences in schema public to authenticated; grant execute on all functions in schema public to authenticated;
-insert into auth.users(id,email) select ('00000000-0000-0000-0000-00000000000'||n)::uuid, 'demo'||n||'@example.invalid' from generate_series(1,5) n;
-update profiles p set full_name = v.l from (values ('00000000-0000-0000-0000-000000000001','Ertha Super Admin'),('00000000-0000-0000-0000-000000000002','Ertha Consultant'),('00000000-0000-0000-0000-000000000003','Company Client Admin'),('00000000-0000-0000-0000-000000000004','Company Data Owner'),('00000000-0000-0000-0000-000000000005','Company Management')) v(i,l) where p.id = v.i::uuid;
+insert into auth.users(id,email) select ('00000000-0000-0000-0000-00000000000'||n)::uuid, 'demo'||n||'@example.invalid' from generate_series(1,8) n;
+update profiles p set full_name = v.l from (values ('00000000-0000-0000-0000-000000000001','Ertha Super Admin'),('00000000-0000-0000-0000-000000000002','Ertha Consultant'),('00000000-0000-0000-0000-000000000003','Company Client Admin'),('00000000-0000-0000-0000-000000000004','Company Data Owner'),('00000000-0000-0000-0000-000000000005','Company Management'),('00000000-0000-0000-0000-000000000006','Demo Company Client Admin'),('00000000-0000-0000-0000-000000000007','Demo Company Data Owner'),('00000000-0000-0000-0000-000000000008','Demo Company Management')) v(i,l) where p.id = v.i::uuid;
 insert into platform_roles values ('00000000-0000-0000-0000-000000000001','super_admin');
 
 -- Malaysia grid emission factors: Energy Commission (Suruhanjaya Tenaga), "Grid Emission Factor (GEF) in Malaysia, 2022-2024 (Provisional)", published 23 Feb 2026.

@@ -9,7 +9,7 @@ for (const k of ['SUPABASE_JWT_SECRET', 'SUPABASE_URL']) if (!process.env[k]) th
 process.env.STORAGE_DRIVER ??= 'fs';
 const DIR = path.resolve(import.meta.dirname, '../../data/demo'); if (!fs.existsSync(path.join(DIR, 'factors.csv'))) { console.log('No data/demo folder: sample company not loaded.'); process.exit(0); }
 const { createServer, closePool } = await import('../../server.ts'); const srv = createServer({ authAdmin: { invite: async () => { throw new Error('no invitations in sample data loading'); } } }); await new Promise<void>((r) => srv.listen(0, r)); const base = `http://127.0.0.1:${(srv.address() as any).port}`;
-const U = { SUPER: '00000000-0000-0000-0000-000000000001', CONS: '00000000-0000-0000-0000-000000000002', OWNER: '00000000-0000-0000-0000-000000000004' };
+const U = { SUPER: '00000000-0000-0000-0000-000000000001', CONS: '00000000-0000-0000-0000-000000000002', OWNER: '00000000-0000-0000-0000-000000000007' }; // the sample company has its OWN client sign-ins (demo6/7/8); demo3/4/5 belong to the real company only
 const key = new TextEncoder().encode(process.env.SUPABASE_JWT_SECRET!); const tok: Record<string, string> = {};
 const go = async (u: string, m: string, p: string, body?: any, raw?: Buffer) => { tok[u] ??= await new SignJWT({ role: 'authenticated' }).setProtectedHeader({ alg: 'HS256' }).setSubject(u).setAudience('authenticated').setIssuer(`${process.env.SUPABASE_URL}/auth/v1`).setIssuedAt().setExpirationTime('30m').sign(key);
   const r = await fetch(base + p, { method: m, headers: { authorization: 'Bearer ' + tok[u], ...(body ? { 'content-type': 'application/json' } : {}) }, body: raw ?? (body ? JSON.stringify(body) : undefined) }); const d = await r.json().catch(() => null);
@@ -17,7 +17,7 @@ const go = async (u: string, m: string, p: string, body?: any, raw?: Buffer) => 
 const NAME = 'Demo Company Sdn. Bhd. (SAMPLE DATA)';
 const { id: ORG } = await go(U.SUPER, 'POST', '/api/orgs', { name: NAME, country: 'MY', reporting_currency: 'MYR', reporting_year: 2026, base_year: 2025, industry: 'Manufacturing (sample)', boundary_approach: 'operational_control', operational_boundary: 'Head office in Kuala Lumpur and factory in Shah Alam (sample company for demonstrations)', business_activities: 'SAMPLE DATA for demonstrations: not a real company', employee_count: 85 });
 await go(U.SUPER, 'POST', '/api/members', { org_id: ORG, email: 'demo2@example.invalid', role: 'consultant' });
-for (const [n, role] of [[3, 'client_admin'], [4, 'client_data_owner'], [5, 'client_management']] as const) await go(U.SUPER, 'POST', '/api/members', { org_id: ORG, email: `demo${n}@example.invalid`, role });
+for (const [n, role] of [[6, 'client_admin'], [7, 'client_data_owner'], [8, 'client_management']] as const) await go(U.SUPER, 'POST', '/api/members', { org_id: ORG, email: `demo${n}@example.invalid`, role });
 const HQ = 'Head office, Kuala Lumpur', FAC = 'Factory, Shah Alam';
 for (const name of [HQ, FAC]) await go(U.CONS, 'POST', `/api/orgs/${ORG}/facilities`, { name, country: 'MY', grid_region: 'MY-PEN' });
 for (const name of ['Administration', 'Production', 'Logistics', 'Human resources']) await go(U.CONS, 'POST', `/api/orgs/${ORG}/departments`, { name });

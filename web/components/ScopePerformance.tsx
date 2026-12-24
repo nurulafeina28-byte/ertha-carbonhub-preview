@@ -21,11 +21,11 @@ const ymOf = (i: number) => `${Math.floor(i / 12)}-${String((i % 12) + 1).padSta
 const range = (s: number[]) => { if (!s.length) return ''; const a = [...s].sort((x, y) => x - y); const parts: string[] = []; let i = 0;
   while (i < a.length) { let j = i; while (j + 1 < a.length && a[j + 1] === a[j] + 1) j++; parts.push(j > i ? `${MON[a[i] % 12]}–${MON[a[j] % 12]}` : MON[a[i] % 12]); i = j + 1; } return parts.join(', '); };
 
-export function ScopePerformance({ d, all, periodId }: { d: any; all: any; periodId: string }) {
+export function ScopePerformance({ d, all, periodId, mode: mode0, compact }: { d: any; all: any; periodId: string; mode?: 'approved' | 'all'; compact?: boolean }) {
   const hasApproved = d.approved.total_location > 0, hasProv = d.provisional.total_location > 0;
   const [mode, setMode] = useState<'approved' | 'all'>(!hasApproved && hasProv ? 'all' : 'approved');
   useEffect(() => { if (!hasApproved && hasProv) setMode('all'); }, [hasApproved, hasProv]);
-  const both = mode === 'all'; const tot = both ? add(d.approved, d.provisional) : d.approved;
+  const both = (mode0 ?? mode) === 'all'; const tot = both ? add(d.approved, d.provisional) : d.approved;
   const order = all.byPeriod.map((p: any) => p.period);
   const periodsAll = both ? merge(all.byPeriod, all.provisionalByPeriod ?? [], 'period', order) : all.byPeriod;
   const monthsAll = (both ? merge(all.byMonth, all.provisionalByMonth ?? [], 'month') : all.byMonth).map(withTotal);
@@ -63,9 +63,9 @@ export function ScopePerformance({ d, all, periodId }: { d: any; all: any; perio
   const yearLabel = periodId ? cur?.period ?? 'selected period' : 'all periods added together';
   return <section aria-label="Scope 1 to 3 performance" className="mb-6 rounded-[28px] bg-mist p-6">
     <div className="mb-3 flex flex-wrap items-center justify-between gap-3"><div><h2 className="text-base font-medium text-navy">Overall performance, Scope 1 to 3 · {yearLabel}</h2><p className="text-xs text-sage">All three scopes together for the filters above. Totals use Scope 2 location-based.{!periodId && ' Choose a reporting period above to see one year.'}</p></div>
-      <div role="group" aria-label="Figures to show" className="inline-flex rounded-full bg-surface p-1 text-sm">{([['approved', 'Approved only'], ['all', 'Approved + provisional']] as const).map(([k, l]) =>
-        <button key={k} type="button" aria-pressed={mode === k} onClick={() => setMode(k)} className={cx('rounded-full px-4 py-1.5 font-medium transition-colors', mode === k ? 'bg-forest text-white' : 'text-charcoal hover:text-forest')}>{l}</button>)}</div></div>
-    {both ? <p role="note" className="mb-4 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-2 text-xs text-amber-900">Includes <b>provisional</b> figures from draft and pending records ({n(d.provisional.total_location)} tCO2e). These are estimates and are <b>not</b> part of the official inventory until a consultant approves them.</p>
+      {!mode0 && <div role="group" aria-label="Figures to show" className="inline-flex rounded-full bg-surface p-1 text-sm">{([['approved', 'Approved only'], ['all', 'Approved + provisional']] as const).map(([k, l]) =>
+        <button key={k} type="button" aria-pressed={mode === k} onClick={() => setMode(k)} className={cx('rounded-full px-4 py-1.5 font-medium transition-colors', mode === k ? 'bg-forest text-white' : 'text-charcoal hover:text-forest')}>{l}</button>)}</div>}</div>
+    {both && !compact ? <p role="note" className="mb-4 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-2 text-xs text-amber-900">Includes <b>provisional</b> figures from draft and pending records ({n(d.provisional.total_location)} tCO2e). These are estimates and are <b>not</b> part of the official inventory until a consultant approves them.</p>
       : !hasApproved && <p className="mb-4 rounded-2xl bg-surface px-4 py-2 text-xs text-sage">No records are approved yet for {yearLabel}, so the official figures are zero.{hasProv ? ' Choose "Approved + provisional" to see the estimated figures.' : ''}</p>}
     <div className="mb-4 grid gap-4" style={{ gridTemplateColumns: 'repeat(auto-fit,minmax(200px,1fr))' }}>
       <Tile big label={`Total, Scope 1 to 3 (${both ? 'incl. provisional' : 'approved'})`} k="total_location" sub={`Market-based total: ${n(tot.total_market)} tCO2e`} />

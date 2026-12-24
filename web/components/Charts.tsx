@@ -1,5 +1,5 @@
 'use client';
-import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis, Legend, Line, LineChart } from 'recharts'; import { Card, Empty } from './ui';
+import { Bar, BarChart, CartesianGrid, LabelList, Rectangle, ResponsiveContainer, Tooltip, XAxis, YAxis, Legend, Line, LineChart } from 'recharts'; import { Card, Empty } from './ui';
 const TIP = { borderRadius: 14, border: '1px solid var(--color-line)', background: 'var(--color-surface)', color: 'var(--color-charcoal)', boxShadow: '0 4px 16px rgba(16,32,64,0.12)', fontSize: '0.75rem' };
 export function BarBox({ title, data, series, stacked, empty, tickInterval = 'preserveStartEnd' }: { title: string; data: Record<string, number> | any[]; series?: { key: string; name: string; color: string }[]; stacked?: boolean; empty?: string; tickInterval?: number | 'preserveStartEnd' }) {
   const rows = Array.isArray(data) ? data : Object.entries(data).sort().map(([name, value]) => ({ name, value: +(+value).toFixed(3) })); const many = rows.length > 6 || rows.reduce((t: number, r: any) => t + String(r.name ?? '').length, 0) > 70; const ser = series ?? [{ key: 'value', name: 'tCO2e', color: '#0071e3' }];
@@ -12,4 +12,16 @@ export function LineBox({ title, data, series, xKey = 'name', empty }: { title: 
     <XAxis dataKey={xKey} tick={{ fontSize: '0.6875rem', fill: 'var(--color-sage)' }} tickLine={false} axisLine={{ stroke: 'var(--color-line)' }} /><YAxis tick={{ fontSize: '0.6875rem', fill: 'var(--color-sage)' }} tickLine={false} axisLine={false} width={56} />
     <Tooltip contentStyle={TIP} labelStyle={{ color: 'var(--color-navy)' }} /><Legend wrapperStyle={{ fontSize: '0.75rem' }} />
     {series.map((x) => <Line key={x.key} type="linear" dataKey={x.key} name={x.name} stroke={x.color} strokeWidth={2} strokeDasharray={x.dash} dot={{ r: 3 }} connectNulls isAnimationActive={false} />)}</LineChart></ResponsiveContainer></div> : <Empty>{empty ?? 'No data yet.'}</Empty>}</Card>;
+}
+
+// Monthly columns stacked by scope: the month's total sits above each column (highest month in bold) and the top part of every column is rounded.
+export function StackedMonths({ rows, series, peak, format }: { rows: any[]; series: { key: string; name: string; color: string }[]; peak?: string; format: (v: number) => string }) {
+  const used = series.filter((s) => rows.some((r) => r[s.key] > 0)), crowded = rows.length > 14; const topOf = (r: any) => [...used].reverse().find((s) => r[s.key] > 0)?.key;
+  const Part = (key: string) => (p: any) => <Rectangle {...p} y={p.y + (topOf(p.payload) === key ? 0 : 2)} height={Math.max(0, p.height - (topOf(p.payload) === key ? 0 : 2))} radius={topOf(p.payload) === key ? [6, 6, 0, 0] : 0} />;
+  const Total = (p: any) => { const r = rows[p.index]; if (!r) return null; const top = r.month === peak; return <text x={Number(p.x) + Number(p.width) / 2} y={Number(p.y) - 8} textAnchor="middle" fontSize="0.75rem" fontWeight={top ? 600 : 400} fill={top ? 'var(--color-navy)' : 'var(--color-sage)'}>{format(r.total)}</text>; };
+  return <div className="min-h-[300px] w-full flex-1"><ResponsiveContainer width="100%" height="100%" minHeight={300}><BarChart data={rows} margin={{ left: 0, right: 0, top: 26, bottom: 0 }}>
+    {crowded && <CartesianGrid vertical={false} stroke="var(--color-line)" />}{crowded && <YAxis tick={{ fontSize: '0.75rem', fill: 'var(--color-sage)' }} tickLine={false} axisLine={false} width={44} />}{!crowded && <YAxis hide domain={[0, 'dataMax']} />}
+    <XAxis dataKey="name" tick={{ fontSize: '0.75rem', fill: 'var(--color-sage)' }} tickLine={false} axisLine={false} interval={crowded ? 'preserveStartEnd' : 0} minTickGap={6} />
+    <Tooltip cursor={{ fill: 'rgba(0,113,227,0.06)' }} contentStyle={TIP} labelStyle={{ color: 'var(--color-navy)', fontWeight: 600 }} itemStyle={{ color: 'var(--color-charcoal)' }} formatter={(v: any) => `${format(Number(v))} tCO2e`} />
+    {used.map((s, i) => <Bar key={s.key} dataKey={s.key} name={s.name} stackId="m" fill={s.color} maxBarSize={44} shape={Part(s.key)} isAnimationActive={false}>{i === used.length - 1 && !crowded && <LabelList dataKey={s.key} content={Total as any} />}</Bar>)}</BarChart></ResponsiveContainer></div>;
 }

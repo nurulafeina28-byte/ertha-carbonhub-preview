@@ -17,6 +17,10 @@
   --color-leaf: #1f8a5b;
   --color-amber: #b26a00;
   --color-danger: #b42318;
+  --color-total: #083a85;
+  --color-s1: #083f93; /* Scope 1, 2, 3 on the dashboard: one blue, dark to light, checked for contrast and colour blindness */
+  --color-s2: #2b7fe6;
+  --color-s3: #6fa9ea;
   --color-surface: #ffffff;
   --color-page: #ffffff;
   --color-soft: #f6f7fb;
@@ -40,6 +44,7 @@ html.dark {
   --color-mist: #1a212b;
   --color-tint: #16294a;
   --color-line: #313a47;
+  --color-total: #f3f4f6; --color-s1: #3a78dd; --color-s2: #74abf2; --color-s3: #bcd9fb;
   --color-surface: #232b37;
   --color-page: #10151c;
   --color-soft: #161c25;

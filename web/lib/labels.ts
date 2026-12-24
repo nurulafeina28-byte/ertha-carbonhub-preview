@@ -5,6 +5,9 @@ const S2: Record<string, string> = { electricity: 'Purchased electricity', steam
 const S3 = ['Purchased goods and services', 'Capital goods', 'Fuel- and energy-related activities', 'Upstream transportation', 'Waste generated in operations', 'Business travel', 'Employee commuting', 'Upstream leased assets', 'Downstream transportation', 'Processing of sold products', 'Use of sold products', 'End-of-life of sold products', 'Downstream leased assets', 'Franchises', 'Investments'];
 export function categoryLabel(scope: number, cat: string) { if (Number(scope) === 1) return S1[cat] ?? cat; if (Number(scope) === 2) return S2[cat] ?? cat;
   const m = /^cat(\d+)$/.exec(cat ?? ''); if (Number(scope) === 3 && m) return S3[Number(m[1]) - 1] ?? cat; return cat; }
+// Everyday words for the dashboard; the official category name stays in the tooltip.
+const PLAIN: Record<string, string> = { stationary: 'Fuel burned on site', mobile: 'Company vehicles', fugitive: 'Refrigerant gas', cat3: 'Fuel and energy supply', cat5: 'Waste' };
+export const plainCategory = (scope: number, cat: string) => PLAIN[cat] ?? categoryLabel(scope, cat);
 const ACT: Record<string, string> = {
   water_supply_air_selangor: 'Water supply (Air Selangor)', waste_domestic_landfill: 'General waste to landfill', waste_metal_mixed_cans: 'Mixed cans (metal) recycling', waste_paper_board: 'Paper and board recycling',
   waste_paper_mixed: 'Mixed paper recycling', waste_plastics: 'Plastics recycling', travel_business_car: 'Business travel by car', travel_international_flight: 'International flight', travel_national_rail: 'National rail',
